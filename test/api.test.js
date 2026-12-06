@@ -179,6 +179,15 @@ test('sửa tên: bỏ dấu, trùng tên, đổi chỗ, về gợi ý, ghi lị
   assert.equal(dossier(CON).items.length, 18);
   V = await an.post(`/api/dossiers/${dossier(CON).id}/renumber`);
   assert.deepEqual(dossier(CON).items.filter((i) => i.slot === 'qkhac').map((i) => i.stem), ['qkhac_1', 'qkhac_2', 'qkhac_3']);
+  // kéo thả đổi thứ tự trong ô: file thứ 3 lên đầu, 2 file kia dồn xuống
+  const ks = () => dossier(CON).items.filter((i) => i.slot === 'qkhac');
+  const [k1, k2, k3] = ks().map((i) => i.id);
+  await an.post(`/api/dossiers/${dossier(CON).id}/order`, { slot: 'qkhac', ids: [k3, k1] }, 400);
+  await binh.post(`/api/dossiers/${dossier(CON).id}/order`, { slot: 'qkhac', ids: [k3, k1, k2] }, 404);
+  V = await an.post(`/api/dossiers/${dossier(CON).id}/order`, { slot: 'qkhac', ids: [k3, k1, k2] });
+  assert.deepEqual(ks().map((i) => [i.id, i.stem]), [[k3, 'qkhac_1'], [k1, 'qkhac_2'], [k2, 'qkhac_3']]);
+  V = await an.post(`/api/dossiers/${dossier(CON).id}/order`, { slot: 'qkhac', ids: [k1, k2, k3] });
+  assert.deepEqual(ks().map((i) => i.id), [k1, k2, k3]);
 });
 
 test('thư mời ký bút xanh: tự cắt chữ ký; tự khoanh vùng cắt lại', async () => {

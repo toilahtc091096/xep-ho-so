@@ -650,6 +650,23 @@ function renumber(dossierId) {
     });
   }
 }
+// Kéo thả đổi thứ tự trong 1 ô: ids = id các file theo thứ tự mới. File tên tự đặt (không theo mẫu ô_số) giữ nguyên tên
+app.post('/api/dossiers/:id/order', (req, res) => {
+  const { d, batch } = dossierFor(req, req.params.id);
+  const { slot } = req.body || {};
+  const ids = (Array.isArray(req.body?.ids) ? req.body.ids : []).map(num);
+  db.tx(() => {
+    const { images, setup } = load(batch);
+    const list = activeItems(d.id).filter((i) => i.slot === slot);
+    if (!slot || slot === 'basic' || ids.length !== list.length || !list.every((i) => ids.includes(i.id))) throw fail(400, 'Danh sách file không khớp với ô, tải lại trang rồi thử lại');
+    ids.map((id) => list.find((i) => i.id === id)).filter((i) => N.slotOfStem(i.stem) === slot).forEach((i, n) => {
+      const stem = N.stemFor(slot, n + 1, !/_goc$/i.test(i.stem));
+      if (stem !== i.stem) setStem(batch, setup, d, i, stem, images.find((x) => x.id === i.image_id));
+    });
+    touch(batch.id);
+  });
+  sendView(res, batch);
+});
 app.post('/api/dossiers/:id/renumber', (req, res) => {
   const { d, batch } = dossierFor(req, req.params.id);
   db.tx(() => { renumber(d.id); touch(batch.id); });

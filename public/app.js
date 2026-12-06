@@ -403,7 +403,9 @@ document.addEventListener('dragover', (e) => { // capture: các ô thả chặn 
   if (!edge.raf) edge.raf = requestAnimationFrame(autoScroll);
 }, true);
 for (const ev of ['dragend', 'drop']) document.addEventListener(ev, () => { edge.y = -1; }, true);
-const drag =(kind, id) => ({ draggable: 'true', ondragstart: (e) => { e.dataTransfer.setData('text/plain', `${kind}:${id}`); e.dataTransfer.effectAllowed = 'copyMove'; const y = e.clientY; setTimeout(() => showBar(kind, id, y)); } }); // setTimeout: sửa trang ngay trong dragstart làm Chrome huỷ kéo
+let dragging = null; // { kind, id } đang kéo: dragover không đọc được dataTransfer nên phải tự nhớ
+document.addEventListener('dragend', () => { dragging = null; });
+const drag =(kind, id) => ({ draggable: 'true', ondragstart: (e) => { dragging = { kind, id }; e.dataTransfer.setData('text/plain', `${kind}:${id}`); e.dataTransfer.effectAllowed = 'copyMove'; const y = e.clientY; setTimeout(() => showBar(kind, id, y)); } }); // setTimeout: sửa trang ngay trong dragstart làm Chrome huỷ kéo
 // onto = { slot } | { item } | { out: true }
 // Kéo sang ô khác = thêm 1 bản nữa, file cũ giữ nguyên
 async function cloneTo(it, slot) {
@@ -413,17 +415,38 @@ async function cloneTo(it, slot) {
   const made = cur().items.find((i) => !had.has(i.id));
   if (made) toast(`Đã thêm ${shorten(made.stem)}, vẫn giữ ${shorten(it.stem)}`, { undo: () => save(() => api('DELETE', `/api/items/${made.id}`)) });
 }
+// Kéo 1 file thả lên file khác cùng ô: chèn vào trước / sau file đó (theo nửa trái / phải của thẻ), các file khác dồn số
+const sameSlot = (onto) => {
+  if (!onto.item || dragging?.kind !== 'item' || onto.item.slot === 'basic') return null;
+  const it = cur().items.find((i) => i.id === dragging.id);
+  return it && it.id !== onto.item.id && it.slot === onto.item.slot ? it : null;
+};
+const sideOf = (el, e) => { const r = el.getBoundingClientRect(); return e.clientX < r.left + r.width / 2 ? 'before' : 'after'; };
+function reorder(it, target, side) {
+  const list = cur().items.filter((i) => i.slot === target.slot).map((i) => i.id).filter((id) => id !== it.id);
+  list.splice(list.indexOf(target.id) + (side === 'after' ? 1 : 0), 0, it.id);
+  const before = cur().items.filter((i) => i.slot === target.slot).map((i) => i.id);
+  if (list.join() === before.join()) return;
+  const d = cur();
+  save(() => api('POST', `/api/dossiers/${d.id}/order`, { slot: target.slot, ids: list }))
+    .then((v) => v && toast('Đã đổi thứ tự', { undo: () => save(() => api('POST', `/api/dossiers/${d.id}/order`, { slot: target.slot, ids: before })) }));
+}
 function dropOn(el, onto) {
-  el.addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = onto.out || onto.move ? 'move' : 'copy'; el.classList.add('over'); });
-  el.addEventListener('dragleave', () => el.classList.remove('over'));
+  const clear = () => el.classList.remove('over', 'before', 'after');
+  el.addEventListener('dragover', (e) => {
+    e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = onto.out || onto.move ? 'move' : 'copy';
+    if (sameSlot(onto)) { e.dataTransfer.dropEffect = 'move'; const s = sideOf(el, e); el.classList.toggle('before', s === 'before'); el.classList.toggle('after', s === 'after'); } else el.classList.add('over');
+  });
+  el.addEventListener('dragleave', (e) => { if (!el.contains(e.relatedTarget)) clear(); });
   el.addEventListener('drop', (e) => {
-    e.preventDefault(); e.stopPropagation(); el.classList.remove('over'); hideBar();
+    e.preventDefault(); e.stopPropagation(); clear(); hideBar();
+    const moving = sameSlot(onto);
+    if (moving) { reorder(moving, onto.item, sideOf(el, e)); return; }
     if (e.dataTransfer.files.length) { if (!onto.out) filesFrom(e.dataTransfer).then((l) => uploadTo(l, onto.slot || onto.item.slot)); return; }
     const [kind, id] = e.dataTransfer.getData('text/plain').split(':');
     const it = kind === 'item' && cur().items.find((i) => i.id === Number(id));
     const slot = onto.slot || onto.item?.slot;
     if (onto.out) { if (it) removeItem(it); } else if (kind === 'image') addTo(Number(id), slot);
-    else if (it && onto.item && it.id !== onto.item.id && it.slot === slot && slot !== 'basic') rename(it, { stem: onto.item.stem, swap: true });
     else if (it && it.slot !== slot) { if (onto.move) rename(it, { slot }); else cloneTo(it, slot); }
   });
   return el;
@@ -479,7 +502,7 @@ function boardStep() {
   const ignore = (w, on) => save(() => api('PATCH', `/api/dossiers/${d.id}`, on ? { ignore: w.id } : { unignore: w.id }));
   const changes = changesOf(d);
   const chip = (s) => dropOn(h('button.chip', { title: s.hint, onclick: () => picker(s) }, '+ ', h('b.mono', null, s.slot), ` ${s.label}`), { slot: s.slot });
-  const rail = dropOn(h('div.card.rail.stack', null, h('h2', null, `Ảnh ngoài hồ sơ này (${unused.length})`), h('p.soft.small', null, 'Kéo ảnh vào ô bên phải. Kéo file từ ô này sang ô khác để thêm bản sao. Kéo file ra đây để bỏ.'),
+  const rail = dropOn(h('div.card.rail.stack', null, h('h2', null, `Ảnh ngoài hồ sơ này (${unused.length})`), h('p.soft.small', null, 'Kéo ảnh vào ô bên phải. Kéo file từ ô này sang ô khác để thêm bản sao, kéo trong cùng ô để đổi thứ tự. Kéo file ra đây để bỏ.'),
     unused.map((i) => h('div.shot', { ...drag('image', i.id), class: i.why ? 'warn' : '' }, pic(i), h('b.small', null, typeName(i)), h('span.soft.small', null, i.why || `Đang dùng ở hồ sơ khác${i.owner ? `. Của ${pName(i.owner)}` : ''}`),
       // ảnh đang nằm ở hồ sơ khác thì không xoá được, phải bỏ khỏi hồ sơ đó trước
       !i.used && h('button.tiny.x.show', { title: 'Xoá ảnh khỏi đợt', 'aria-label': `Xoá ảnh ${i.name} khỏi đợt`, onclick: async () => { if (await ask('Xoá ảnh này khỏi đợt?', shorten(i.name), 'Xoá ảnh', true)) save(() => api('DELETE', `/api/images/${i.id}`)); } }, '✕')))), { out: true });

@@ -32,6 +32,7 @@ main { padding: 20px 22px 110px; max-width: 1640px; margin: auto; }
 table { border-collapse: collapse; width: 100%; } th { text-align: left; font-size: 13px; color: var(--soft); font-weight: 600; } th, td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; } .scroll { overflow-x: auto; }
 
 .steps { display: flex; gap: 6px; flex-wrap: wrap; } .steps button.on { background: var(--main); color: #fff; border-color: var(--main); }
+.shot.before { box-shadow: -6px 0 0 -1px var(--main); } .shot.after { box-shadow: 6px 0 0 -1px var(--main); } .shot[draggable=true] { cursor: grab; }
 .drop { border: 2px dashed #a9bab4; border-radius: 14px; padding: 34px 20px; text-align: center; background: var(--card); } .drop.over, .over { outline: 3px solid var(--main); outline-offset: -2px; background: var(--main-2) !important; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 12px; }
 .pic { position: relative; display: grid; place-items: center; height: 150px; width: 100%; background: #e8ecea; border: 0; border-radius: 8px; overflow: hidden; padding: 0; color: var(--soft); }
