@@ -1,0 +1,916 @@
+{
+  "version": "2026-12-04",
+  "regions": {
+    "north": {
+      "houses": [
+        "HAI",
+        "PHONG"
+      ]
+    },
+    "south": {
+      "houses": [
+        "TAI"
+      ]
+    }
+  },
+  "visas": {
+    "L": "Du lịch",
+    "M": "Thương mại",
+    "F": "Trao đổi / học ngắn hạn",
+    "X1": "Du học trên 180 ngày",
+    "X2": "Du học tối đa 180 ngày",
+    "Q1": "Đoàn tụ công dân TQ trên 180 ngày",
+    "Q2": "Thăm thân công dân TQ tối đa 180 ngày",
+    "S2": "Thăm người nước ngoài đang ở TQ"
+  },
+  "common": {
+    "allowed_chars": "^[A-Za-z0-9_-]+$",
+    "allowed_ext": [
+      "jpg",
+      "jpeg",
+      "png",
+      "webp",
+      "pdf"
+    ],
+    "warn_size_mb": 15,
+    "max_size_mb": 50,
+    "keep_extension": true,
+    "numbering": "Bắt đầu từ 1, liên tục, theo thứ tự trang"
+  },
+  "required_values": {
+    "yes": "Bắt buộc",
+    "optional": "Có thì đặt, không có thì bỏ qua",
+    "recommended": "Nên có",
+    "if_minor": "Bắt buộc khi người xin visa dưới 18 tuổi",
+    "group_first": "Bắt buộc với người đi 1 mình hoặc người đầu đoàn; người sau trong đoàn không cần",
+    "one_of:xnh,xjw": "Cần ít nhất 1 trong 2 loại"
+  },
+  "upload_limit_note": "Số file hệ thống khai visa lấy để tải lên. merge_pdf = gộp mọi file thành 1 PDF theo số thứ tự. Không ghi = không có giới hạn riêng",
+  "basic_files": {
+    "note": "Giữ tên gốc, chỉ bỏ dấu và ký tự lạ. AI nhận diện theo nội dung ảnh",
+    "types": [
+      {
+        "type": "passport_biodata",
+        "label": "Trang thông tin hộ chiếu người xin visa",
+        "required": [
+          "north",
+          "south"
+        ],
+        "recognize": "Dòng MRZ đầu bắt đầu bằng P"
+      },
+      {
+        "type": "portrait_photo",
+        "label": "Ảnh thẻ 4x6 nền trắng",
+        "required": [
+          "north",
+          "south"
+        ],
+        "recognize": "Chỉ có khuôn mặt và vai, không có trường chữ"
+      },
+      {
+        "type": "passport_blank_pages",
+        "label": "Trang trắng hộ chiếu, 2 trang",
+        "required": [
+          "north"
+        ],
+        "recognize": "Trang ruột hộ chiếu không có dấu, tem hay chữ viết"
+      },
+      {
+        "type": "residence_proof",
+        "label": "CT07 / xác nhận cư trú / xác nhận việc làm",
+        "required": [],
+        "recognize": "Giấy ghi địa chỉ cư trú"
+      },
+      {
+        "type": "china_visa",
+        "label": "Visa Trung Quốc cũ, mỗi visa 1 file",
+        "required": [],
+        "recognize": "MRZ bắt đầu bằng V, có CHN (trừ VT)"
+      },
+      {
+        "type": "china_residence_permit",
+        "label": "Giấy phép cư trú / lưu trú Trung Quốc",
+        "required": [],
+        "recognize": "MRZ bắt đầu bằng R hoặc VT, có CHN"
+      },
+      {
+        "type": "foreign_visa",
+        "label": "Visa nước khác",
+        "required": [],
+        "recognize": "MRZ bắt đầu bằng V, không có CHN"
+      }
+    ]
+  },
+  "relation_rules": [
+    {
+      "inviter_is": [
+        "vợ",
+        "chồng"
+      ],
+      "main": "Giấy đăng ký kết hôn: bản TQ, bản VN, bản có đóng dấu",
+      "other": "Giấy tờ khác"
+    },
+    {
+      "inviter_is": [
+        "con trai",
+        "con gái"
+      ],
+      "main": "Giấy khai sinh của người con",
+      "other": "Giấy đăng ký kết hôn của bố mẹ và giấy tờ khác"
+    },
+    {
+      "inviter_is": [
+        "bố",
+        "mẹ"
+      ],
+      "main": "Giấy khai sinh của người con (người xin visa)",
+      "other": "Đăng ký kết hôn của bố mẹ và giấy tờ khác"
+    },
+    {
+      "inviter_is": [
+        "*"
+      ],
+      "main": "Giấy chứng minh đúng quan hệ đó",
+      "other": "Các giấy quan hệ còn lại"
+    }
+  ],
+  "files": [
+    {
+      "id": "tt_cha",
+      "pattern": "^tt_cha(_[1-9]\\d*)?$",
+      "examples": [
+        "tt_cha",
+        "tt_cha_2"
+      ],
+      "label": "Bố của người xin visa",
+      "visas": [
+        "L",
+        "M",
+        "F",
+        "X1",
+        "X2",
+        "Q1",
+        "Q2",
+        "S2"
+      ],
+      "regions": [
+        "north",
+        "south"
+      ],
+      "required": "optional",
+      "own": false,
+      "group": "family_father",
+      "recognize": "Phần của người bố trong hộ khẩu / xác nhận cư trú, đã cắt riêng"
+    },
+    {
+      "id": "tt_me",
+      "pattern": "^tt_me(_[1-9]\\d*)?$",
+      "examples": [
+        "tt_me"
+      ],
+      "label": "Mẹ của người xin visa",
+      "visas": [
+        "L",
+        "M",
+        "F",
+        "X1",
+        "X2",
+        "Q1",
+        "Q2",
+        "S2"
+      ],
+      "regions": [
+        "north",
+        "south"
+      ],
+      "required": "optional",
+      "own": false,
+      "group": "family_mother",
+      "recognize": "Phần của người mẹ trong hộ khẩu / xác nhận cư trú, đã cắt riêng"
+    },
+    {
+      "id": "vo_chong",
+      "pattern": "^vo_chong(_[1-9]\\d*)?$",
+      "examples": [
+        "vo_chong"
+      ],
+      "label": "Vợ hoặc chồng của người xin visa",
+      "visas": [
+        "L",
+        "M",
+        "F",
+        "X1",
+        "X2",
+        "Q1",
+        "Q2",
+        "S2"
+      ],
+      "regions": [
+        "north",
+        "south"
+      ],
+      "required": "optional",
+      "own": false,
+      "group": "family_spouse",
+      "recognize": "Phần của vợ / chồng trong hộ khẩu / xác nhận cư trú, đã cắt riêng"
+    },
+    {
+      "id": "con",
+      "pattern": "^con_[1-9]\\d*$",
+      "examples": [
+        "con_1",
+        "con_2"
+      ],
+      "label": "Con của người xin visa, con_1 là con lớn nhất",
+      "visas": [
+        "L",
+        "M",
+        "F",
+        "X1",
+        "X2",
+        "Q1",
+        "Q2",
+        "S2"
+      ],
+      "regions": [
+        "north",
+        "south"
+      ],
+      "required": "optional",
+      "own": false,
+      "group": "family_child",
+      "recognize": "Phần của từng người con trong hộ khẩu, đã cắt riêng",
+      "note": "Đánh số theo tuổi, lớn nhất là 1"
+    },
+    {
+      "id": "cv",
+      "pattern": "^cv_[1-9]\\d*$",
+      "examples": [
+        "cv_1",
+        "cv_2"
+      ],
+      "label": "Hộ chiếu người đi cùng",
+      "visas": [
+        "L",
+        "M",
+        "F",
+        "X1",
+        "X2"
+      ],
+      "regions": [
+        "north",
+        "south"
+      ],
+      "required": "optional",
+      "own": false,
+      "group": "companion_passport",
+      "recognize": "Trang thông tin hộ chiếu của người KHÁC người xin visa"
+    },
+    {
+      "id": "duoi18_pay",
+      "pattern": "^duoi18_pay$",
+      "examples": [
+        "duoi18_pay"
+      ],
+      "label": "Người sẽ thanh toán chuyến đi",
+      "visas": [
+        "L",
+        "Q1",
+        "Q2"
+      ],
+      "regions": [
+        "north"
+      ],
+      "required": "if_minor",
+      "own": false,
+      "group": "minor_payer",
+      "recognize": "Giấy tờ của người trả tiền (thường là bố hoặc mẹ)"
+    },
+    {
+      "id": "duoi18_pay_south",
+      "pattern": "^duoi18_pay$",
+      "examples": [
+        "duoi18_pay"
+      ],
+      "label": "Người sẽ thanh toán chuyến đi",
+      "visas": [
+        "L",
+        "Q1",
+        "Q2"
+      ],
+      "regions": [
+        "south"
+      ],
+      "required": "optional",
+      "own": false,
+      "group": "minor_payer",
+      "recognize": "Giấy tờ của người trả tiền (thường là bố hoặc mẹ)"
+    },
+    {
+      "id": "duoi18_tt",
+      "pattern": "^duoi18_tt[1-9]\\d*$",
+      "examples": [
+        "duoi18_tt1",
+        "duoi18_tt2"
+      ],
+      "label": "Mọi giấy dưới 18 còn lại: khai sinh, bố / mẹ đi cùng, giấy uỷ quyền",
+      "visas": [
+        "L",
+        "Q1",
+        "Q2"
+      ],
+      "regions": [
+        "north"
+      ],
+      "required": "optional",
+      "own": false,
+      "group": "minor_document",
+      "upload_limit": {
+        "north": 5
+      },
+      "recognize": "Giấy khai sinh, giấy tờ bố / mẹ, giấy uỷ quyền",
+      "note": "Không có \"_\" trước số. Giới hạn 5 tính cả duoi18_pay"
+    },
+    {
+      "id": "duoi18_ks",
+      "pattern": "^duoi18_ks$",
+      "examples": [
+        "duoi18_ks"
+      ],
+      "label": "Giấy khai sinh của người xin visa",
+      "visas": [
+        "L",
+        "Q1",
+        "Q2"
+      ],
+      "regions": [
+        "south"
+      ],
+      "required": "if_minor",
+      "own": false,
+      "group": "minor_document",
+      "recognize": "Giấy khai sinh mang tên người xin visa"
+    },
+    {
+      "id": "duoi18_dc",
+      "pattern": "^duoi18_dc[12]$",
+      "examples": [
+        "duoi18_dc1",
+        "duoi18_dc2"
+      ],
+      "label": "Người đi cùng thứ 1, thứ 2 (vd bố, mẹ)",
+      "visas": [
+        "L",
+        "Q1",
+        "Q2"
+      ],
+      "regions": [
+        "south"
+      ],
+      "required": "if_minor",
+      "own": false,
+      "group": "minor_document",
+      "recognize": "Giấy tờ của bố / mẹ đi cùng; chỉ 1 người đi cùng thì dc2 là giấy uỷ quyền của người còn lại",
+      "note": "Cần đủ cả dc1 và dc2. Không có \"_\" trước số"
+    },
+    {
+      "id": "lkhac",
+      "pattern": "^lkhac_[1-9]\\d*$",
+      "examples": [
+        "lkhac_1"
+      ],
+      "label": "Giấy khác của visa L",
+      "visas": [
+        "L"
+      ],
+      "regions": [
+        "north",
+        "south"
+      ],
+      "required": "optional",
+      "own": true,
+      "group": "visit_other_document",
+      "upload_limit": {
+        "north": 2,
+        "south": 2
+      },
+      "recognize": "Giấy bổ sung không thuộc loại nào khác"
+    },
+    {
+      "id": "thumoi",
+      "pattern": "^thumoi(_[1-9]\\d*)?$",
+      "examples": [
+        "thumoi",
+        "thumoi_2"
+      ],
+      "label": "Thư mời của công ty Trung Quốc",
+      "visas": [
+        "M"
+      ],
+      "regions": [
+        "north",
+        "south"
+      ],
+      "required": "group_first",
+      "own": true,
+      "group": "invitation_letter",
+      "upload_limit": {
+        "north": 1,
+        "south": 2
+      },
+      "recognize": "Thư công ty TQ mời người VN sang làm việc (邀请函)"
+    },
+    {
+      "id": "dktq",
+      "pattern": "^dktq(_[1-9]\\d*)?$",
+      "examples": [
+        "dktq",
+        "dktq_1"
+      ],
+      "label": "Đăng ký kinh doanh công ty Trung Quốc",
+      "visas": [
+        "M"
+      ],
+      "regions": [
+        "north",
+        "south"
+      ],
+      "required": "group_first",
+      "own": true,
+      "group": "china_registration",
+      "upload_limit": {
+        "north": 1,
+        "south": 3
+      },
+      "recognize": "营业执照"
+    },
+    {
+      "id": "dkvn",
+      "pattern": "^dkvn(_[1-9]\\d*)?$",
+      "examples": [
+        "dkvn"
+      ],
+      "label": "Đăng ký kinh doanh công ty Việt Nam",
+      "visas": [
+        "M"
+      ],
+      "regions": [
+        "north",
+        "south"
+      ],
+      "required": "group_first",
+      "own": true,
+      "group": "vietnam_registration",
+      "upload_limit": {
+        "north": 1,
+        "south": 3
+      },
+      "recognize": "Giấy chứng nhận đăng ký doanh nghiệp, tiếng Việt"
+    },
+    {
+      "id": "qdct",
+      "pattern": "^qdct(_[1-9]\\d*)?$",
+      "examples": [
+        "qdct"
+      ],
+      "label": "Quyết định cử đi công tác",
+      "visas": [
+        "M"
+      ],
+      "regions": [
+        "north",
+        "south"
+      ],
+      "required": "group_first",
+      "own": true,
+      "group": "assignment_decision",
+      "upload_limit": {
+        "north": 1,
+        "south": 3
+      },
+      "recognize": "Quyết định của công ty VN cử nhân viên đi công tác",
+      "note": "Người đi là chủ doanh nghiệp: không có giấy này, chép thumoi thành qdct"
+    },
+    {
+      "id": "fthumoi",
+      "pattern": "^fthumoi_[1-9]\\d*$",
+      "examples": [
+        "fthumoi_1"
+      ],
+      "label": "Thư mời / giấy tiếp nhận của trường Trung Quốc",
+      "visas": [
+        "F"
+      ],
+      "regions": [
+        "north",
+        "south"
+      ],
+      "required": "group_first",
+      "own": true,
+      "group": "study_documents",
+      "upload_limit": {
+        "north": 1,
+        "south": 2
+      },
+      "recognize": "Thư của trường TQ nhận người sang học / trao đổi"
+    },
+    {
+      "id": "fqddh",
+      "pattern": "^fqddh_[1-9]\\d*$",
+      "examples": [
+        "fqddh_1"
+      ],
+      "label": "Quyết định cử đi học của trường Việt Nam",
+      "visas": [
+        "F"
+      ],
+      "regions": [
+        "north",
+        "south"
+      ],
+      "required": "group_first",
+      "own": true,
+      "group": "study_documents",
+      "upload_limit": {
+        "north": 2,
+        "south": 2
+      },
+      "recognize": "Quyết định của trường VN cử sinh viên đi học"
+    },
+    {
+      "id": "xnh",
+      "pattern": "^xnh_[1-9]\\d*$",
+      "examples": [
+        "xnh_1"
+      ],
+      "label": "Giấy báo nhập học",
+      "visas": [
+        "X1",
+        "X2"
+      ],
+      "regions": [
+        "north",
+        "south"
+      ],
+      "required": "one_of:xnh,xjw",
+      "own": true,
+      "group": "study_documents",
+      "upload_limit": {
+        "north": 1,
+        "south": 2
+      },
+      "recognize": "录取通知书"
+    },
+    {
+      "id": "xjw",
+      "pattern": "^xjw_[1-9]\\d*$",
+      "examples": [
+        "xjw_1"
+      ],
+      "label": "Mẫu JW201 / JW202",
+      "visas": [
+        "X1",
+        "X2"
+      ],
+      "regions": [
+        "north",
+        "south"
+      ],
+      "required": "one_of:xnh,xjw",
+      "own": true,
+      "group": "study_documents",
+      "upload_limit": {
+        "north": 1,
+        "south": {
+          "X1": 3,
+          "X2": 1
+        }
+      },
+      "recognize": "JW201 / JW202, 外国留学人员来华签证申请表"
+    },
+    {
+      "id": "qmoi_north",
+      "pattern": "^qmoi_[12]$",
+      "examples": [
+        "qmoi_1",
+        "qmoi_2"
+      ],
+      "label": "Giấy tờ người mời",
+      "visas": [
+        "Q1",
+        "Q2"
+      ],
+      "regions": [
+        "north"
+      ],
+      "required": "yes",
+      "own": true,
+      "group": "visit_inviter_id",
+      "upload_limit": {
+        "north": 2
+      },
+      "recognize": "CCCD / hộ khẩu / hộ chiếu TQ, visa và dấu nhập cảnh Việt Nam của người mời",
+      "note": "Chỉ bắt buộc qmoi_1. Từ tờ thứ 3 đặt qkhac_ số trống tiếp theo"
+    },
+    {
+      "id": "qmoi_south",
+      "pattern": "^qmoi_[1-9]\\d*$",
+      "examples": [
+        "qmoi_1",
+        "qmoi_2",
+        "qmoi_3"
+      ],
+      "label": "Giấy tờ người mời",
+      "visas": [
+        "Q1",
+        "Q2"
+      ],
+      "regions": [
+        "south"
+      ],
+      "required": "yes",
+      "own": true,
+      "group": "visit_inviter_id",
+      "upload_limit": {
+        "south": "merge_pdf"
+      },
+      "recognize": "CCCD / hộ khẩu / hộ chiếu TQ, visa và dấu nhập cảnh Việt Nam của người mời",
+      "note": "Chỉ bắt buộc qmoi_1"
+    },
+    {
+      "id": "qcm",
+      "pattern": "^qcm_[1-9]\\d*$",
+      "examples": [
+        "qcm_1",
+        "qcm_2"
+      ],
+      "label": "Giấy chứng minh quan hệ TRỰC TIẾP giữa người mời và người xin visa",
+      "visas": [
+        "Q1",
+        "Q2"
+      ],
+      "regions": [
+        "north",
+        "south"
+      ],
+      "required": "yes",
+      "own": true,
+      "group": "visit_relationship",
+      "upload_limit": {
+        "north": 4,
+        "south": "merge_pdf"
+      },
+      "recognize": "Phụ thuộc quan hệ, xem relation_rules",
+      "note": "Giấy quan trọng nhất để số nhỏ nhất"
+    },
+    {
+      "id": "qthumoi",
+      "pattern": "^qthumoi_[1-9]\\d*$",
+      "examples": [
+        "qthumoi_1"
+      ],
+      "label": "Thư mời khách đưa sẵn, đã viết và ký",
+      "visas": [
+        "Q1",
+        "Q2"
+      ],
+      "regions": [
+        "north",
+        "south"
+      ],
+      "required": "optional",
+      "own": true,
+      "group": "visit_invitation_letter",
+      "upload_limit": {
+        "north": "merge_pdf",
+        "south": "merge_pdf"
+      },
+      "recognize": "Thư mời thăm thân có chữ ký người mời"
+    },
+    {
+      "id": "qchuki",
+      "pattern": "^qchuki_[1-9]\\d*(_goc)?$",
+      "examples": [
+        "qchuki_1",
+        "qchuki_1_goc"
+      ],
+      "label": "Chữ ký người mời",
+      "visas": [
+        "Q1",
+        "Q2"
+      ],
+      "regions": [
+        "north",
+        "south"
+      ],
+      "required": "recommended",
+      "own": true,
+      "group": "visit_signature",
+      "recognize": "Ảnh chỉ có chữ ký",
+      "note": "_goc: giữ nguyên nét, dùng khi ảnh rõ. Không _goc: vẽ lại nét, dùng khi ảnh mờ / nghiêng"
+    },
+    {
+      "id": "qbaolanh",
+      "pattern": "^(qbaolanh|qbl)_[1-9]\\d*(_goc)?$",
+      "examples": [
+        "qbaolanh_1",
+        "qbaolanh_1_goc",
+        "qbl_1"
+      ],
+      "label": "Chữ ký người bảo lãnh, ký thay người mời",
+      "visas": [
+        "Q1",
+        "Q2"
+      ],
+      "regions": [
+        "north",
+        "south"
+      ],
+      "required": "optional",
+      "own": true,
+      "group": "visit_signature",
+      "recognize": "Chữ ký người ký thay, vd khi người mời chưa đủ 18 tuổi"
+    },
+    {
+      "id": "qkhac",
+      "pattern": "^qkhac_[1-9]\\d*$",
+      "examples": [
+        "qkhac_1"
+      ],
+      "label": "Giấy khác và giấy quan hệ phụ",
+      "visas": [
+        "Q1",
+        "Q2"
+      ],
+      "regions": [
+        "north",
+        "south"
+      ],
+      "required": "optional",
+      "own": true,
+      "group": "visit_other_document",
+      "upload_limit": {
+        "north": 4,
+        "south": 5
+      },
+      "recognize": "Giấy quan hệ của 1 trong 2 người với người khác; giấy bổ sung"
+    },
+    {
+      "id": "smoi_north",
+      "pattern": "^smoi_[12]$",
+      "examples": [
+        "smoi_1",
+        "smoi_2"
+      ],
+      "label": "Giấy tờ người mời",
+      "visas": [
+        "S2"
+      ],
+      "regions": [
+        "north"
+      ],
+      "required": "yes",
+      "own": true,
+      "group": "visit_inviter_id",
+      "upload_limit": {
+        "north": 2
+      },
+      "recognize": "smoi_1 = hộ chiếu người mời; smoi_2 = giấy cư trú / giấy phép ở TQ",
+      "note": "Bắt buộc cả smoi_1 và smoi_2. Từ tờ thứ 3 đặt skhac_ số trống tiếp theo"
+    },
+    {
+      "id": "smoi_south",
+      "pattern": "^smoi_[1-9]\\d*$",
+      "examples": [
+        "smoi_1",
+        "smoi_2",
+        "smoi_3"
+      ],
+      "label": "Giấy tờ người mời",
+      "visas": [
+        "S2"
+      ],
+      "regions": [
+        "south"
+      ],
+      "required": "yes",
+      "own": true,
+      "group": "visit_inviter_id",
+      "upload_limit": {
+        "south": "merge_pdf"
+      },
+      "recognize": "smoi_1 = hộ chiếu người mời; smoi_2 = giấy cư trú / giấy phép ở TQ",
+      "note": "Bắt buộc cả smoi_1 và smoi_2"
+    },
+    {
+      "id": "smoi_ruot",
+      "pattern": "^smoi_ruot_[1-9]\\d*$",
+      "examples": [
+        "smoi_ruot_1"
+      ],
+      "label": "Giấy của chính người mời, khi smoi_ là giấy của người khác",
+      "visas": [
+        "S2"
+      ],
+      "regions": [
+        "north",
+        "south"
+      ],
+      "required": "optional",
+      "own": true,
+      "group": "visit_inviter_relative",
+      "recognize": "Vd chị lấy chồng TQ mời em: smoi = giấy của chồng, smoi_ruot = giấy của chị"
+    },
+    {
+      "id": "scm",
+      "pattern": "^scm_[1-9]\\d*$",
+      "examples": [
+        "scm_1",
+        "scm_2"
+      ],
+      "label": "Giấy chứng minh quan hệ TRỰC TIẾP giữa người mời và người xin visa",
+      "visas": [
+        "S2"
+      ],
+      "regions": [
+        "north",
+        "south"
+      ],
+      "required": "yes",
+      "own": true,
+      "group": "visit_relationship",
+      "upload_limit": {
+        "north": 3,
+        "south": "merge_pdf"
+      },
+      "recognize": "Phụ thuộc quan hệ, xem relation_rules",
+      "note": "Giấy quan trọng nhất để số nhỏ nhất"
+    },
+    {
+      "id": "sthumoi",
+      "pattern": "^sthumoi_[1-9]\\d*$",
+      "examples": [
+        "sthumoi_1"
+      ],
+      "label": "Thư mời khách đưa sẵn, đã viết và ký",
+      "visas": [
+        "S2"
+      ],
+      "regions": [
+        "south"
+      ],
+      "required": "optional",
+      "own": true,
+      "group": "visit_invitation_letter",
+      "upload_limit": {
+        "south": 1
+      },
+      "recognize": "Thư mời thăm thân có chữ ký người mời",
+      "note": "Miền Bắc S2 không dùng thư mời"
+    },
+    {
+      "id": "schuki",
+      "pattern": "^schuki_[1-9]\\d*(_goc)?$",
+      "examples": [
+        "schuki_1",
+        "schuki_1_goc"
+      ],
+      "label": "Chữ ký người mời",
+      "visas": [
+        "S2"
+      ],
+      "regions": [
+        "south"
+      ],
+      "required": "recommended",
+      "own": true,
+      "group": "visit_signature",
+      "recognize": "Ảnh chỉ có chữ ký",
+      "note": "_goc: giữ nguyên nét, dùng khi ảnh rõ. Không _goc: vẽ lại nét, dùng khi ảnh mờ / nghiêng"
+    },
+    {
+      "id": "skhac",
+      "pattern": "^skhac_[1-9]\\d*$",
+      "examples": [
+        "skhac_1"
+      ],
+      "label": "Giấy khác và giấy quan hệ phụ",
+      "visas": [
+        "S2"
+      ],
+      "regions": [
+        "north",
+        "south"
+      ],
+      "required": "optional",
+      "own": true,
+      "group": "visit_other_document",
+      "upload_limit": {
+        "north": 4,
+        "south": 5
+      },
+      "recognize": "Giấy quan hệ của 1 trong 2 người với người khác; giấy bổ sung"
+    }
+  ],
+  "minor_note": "S2 không có giấy duoi18_. Nếu gặp hồ sơ S2 dưới 18 tuổi thì hỏi người phụ trách, không tự đặt tên"
+}
