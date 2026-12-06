@@ -125,7 +125,7 @@ function view(batch) {
   return {
     id: batch.id, name: batch.name, userName: batch.user_name, saved: s.saved, people: s.people.map(({ edit, mentions, ...p }) => p), setup: s.setup,
     images: s.images.map((i) => ({
-      id: i.id, v: i.sha.slice(0, 10), name: i.orig_name, ext: i.ext, size: i.size, ts: i.ts, status: i.status, error: i.error, analysis: i.analysis, source: i.source, pages: i.pages,
+      id: i.id, v: i.sha.slice(0, 10), cropped: JSON.parse(i.history).length, name: i.orig_name, ext: i.ext, size: i.size, ts: i.ts, status: i.status, error: i.error, analysis: i.analysis, source: i.source, pages: i.pages,
       type: i.override.doc_type || i.analysis?.doc_type || '', owner: s.owners[i.id] || '', used: used.has(i.id),
       why: used.has(i.id) ? '' : built.unused[i.id] || 'Chưa xếp vào hồ sơ nào',
     })),
@@ -341,6 +341,7 @@ app.delete('/api/images/:id', async (req, res) => {
   if (db.get('SELECT 1 x FROM items WHERE image_id = ? AND removed = 0', img.id)) throw fail(409, 'Ảnh đang nằm trong hồ sơ. Bỏ ra khỏi hồ sơ trước');
   db.run('DELETE FROM images WHERE id = ?', img.id);
   await fsp.rm(fileOf(img), { force: true });
+  for (const o of JSON.parse(img.history)) await fsp.rm(fileOf({ ...img, ...o }), { force: true });
   await fsp.rm(thumbOf(img), { force: true });
   for (let n = 1; n <= img.pages; n++) await fsp.rm(pageOf(img, n), { force: true });
   refreshPeople(batch.id);
@@ -377,9 +378,9 @@ app.post('/api/images/:id/crop', async (req, res) => {
     await fsp.writeFile(path.join(FILES, String(batch.id), `${sha}.png`), png);
     // khung chữ ký AI chỉ ra theo ảnh cũ, cắt rồi thì không còn đúng
     const a = img.analysis && { ...JSON.parse(img.analysis), signature_box: { x: 0, y: 0, w: 0, h: 0 } };
-    db.run("UPDATE images SET ext = 'png', sha = ?, size = ?, analysis = ?, orig_sha = COALESCE(orig_sha, ?), pages = 0 WHERE id = ?", sha, png.length, a ? JSON.stringify(a) : null, img.sha, img.id);
-    // bỏ file cũ (thả lại ảnh gốc vẫn biết là trùng nhờ orig_sha)
-    if (fileOf(img) !== path.join(FILES, String(batch.id), `${sha}.png`)) await fsp.rm(fileOf(img), { force: true });
+    // giữ file cũ để "Lấy lại ảnh trước khi cắt"; thả lại ảnh gốc vẫn biết là trùng nhờ orig_sha
+    const history = [...JSON.parse(img.history), { sha: img.sha, ext: img.ext, size: img.size, analysis: img.analysis, orig_sha: img.orig_sha }];
+    db.run("UPDATE images SET ext = 'png', sha = ?, size = ?, analysis = ?, orig_sha = COALESCE(orig_sha, ?), pages = 0, history = ? WHERE id = ?", sha, png.length, a ? JSON.stringify(a) : null, img.sha, JSON.stringify(history), img.id);
     await fsp.rm(thumbOf(img), { force: true });
     touch(batch.id);
     return res.json({ ...view(batch), newImage: img.id });
@@ -389,6 +390,22 @@ app.post('/api/images/:id/crop', async (req, res) => {
   if (sign && hasDossiers(batch)) db.tx(() => arrange(batch));
   touch(batch.id);
   res.json({ ...view(batch), newImage: id });
+});
+
+// Bỏ lần ghi đè gần nhất: trả lại ảnh trước khi cắt
+app.post('/api/images/:id/restore', async (req, res) => {
+  const { img, batch } = imageFor(req, req.params.id);
+  const history = JSON.parse(img.history);
+  const last = history.pop();
+  if (!last) throw fail(400, 'Ảnh này chưa bị ghi đè');
+  const old = { ...img, ...last };
+  if (!fs.existsSync(fileOf(old))) throw fail(410, 'Không còn file ảnh trước khi cắt');
+  if (db.get('SELECT 1 x FROM images WHERE batch_id = ? AND sha = ? AND id <> ?', batch.id, last.sha, img.id)) throw fail(409, 'Đợt đã có ảnh khác giống hệt ảnh trước khi cắt');
+  db.run('UPDATE images SET ext = ?, sha = ?, size = ?, analysis = ?, orig_sha = ?, pages = 0, history = ? WHERE id = ?', last.ext, last.sha, last.size, last.analysis, last.orig_sha, JSON.stringify(history), img.id);
+  await fsp.rm(fileOf(img), { force: true }); // bản đã cắt
+  await fsp.rm(thumbOf(img), { force: true });
+  touch(batch.id);
+  sendView(res, batch);
 });
 
 // Sửa loại giấy / chủ giấy rồi xếp lại

@@ -552,16 +552,22 @@ function cropper(img, after) {
       onpointerup: () => { drag = null; },
     }, pic2, mark);
     const scroller = h('div.cropscroll', null, area);
+    frame(); // mở ra là có sẵn khung
     const send = (kind) => go(async () => {
       if (!box || box.w < 0.005 || box.h < 0.005) throw new Error('Kéo chuột để khoanh vùng cần cắt trước');
-      if (kind === 'replace' && !(await ask('Ghi đè ảnh này?', ['Ảnh gốc được thay bằng phần nằm trong khung, không lấy lại được.', 'Ảnh đang nằm trong hồ sơ nào thì hồ sơ đó dùng ảnh đã cắt. Hồ sơ đã đẩy R2 cần cập nhật lại.'], 'Ghi đè', true))) return;
       V = await api('POST', `/api/images/${img.id}/crop`, { ...box, kind });
       if (kind === 'other' && V.ready.ai) V = await api('POST', `/api/batches/${V.id}/analyze`);
-      close(); drawBatch(); after(); toast({ signature: 'Đã cắt chữ ký', replace: 'Đã ghi đè ảnh bằng phần đã cắt' }[kind] || 'Đã cắt thành ảnh mới, nằm ở cột "Ảnh ngoài hồ sơ"');
+      close(); drawBatch(); after();
+      if (kind === 'replace') toast('Đã ghi đè ảnh bằng phần đã cắt', { undo: () => restoreCrop(img.id, after) });
+      else toast(kind === 'signature' ? 'Đã cắt chữ ký' : 'Đã cắt thành ảnh mới, nằm ở cột "Ảnh ngoài hồ sơ"');
     });
-    return [h('div.row.croptop', null, h('span.grow', null, 'Kéo chuột trên ảnh để khoanh vùng, hoặc bấm "Khung" rồi kéo cạnh, góc cho vừa'), h('button', { onclick: frame, title: 'Tạo khung 4 cạnh, kéo để dời và đổi cỡ' }, '⬚ Khung'), h('button', { class: letter ? 'main' : '', onclick: () => send('signature') }, 'Đây là chữ ký người mời'), h('button', { class: letter ? '' : 'main', onclick: () => send('other') }, 'Cắt thành ảnh mới'), h('button', { onclick: () => send('replace'), title: 'Thay ảnh này bằng phần trong khung' }, 'Ghi đè ảnh này'), h('button', { onclick: close }, 'Huỷ')), scroller];
+    return [h('div.row.croptop', null, h('span.grow', null, 'Kéo chuột trên ảnh để khoanh vùng, hoặc bấm "Khung" rồi kéo cạnh, góc cho vừa'), h('button', { onclick: frame, title: 'Tạo khung 4 cạnh, kéo để dời và đổi cỡ' }, '⬚ Khung'), h('button', { class: letter ? 'main' : '', onclick: () => send('signature') }, 'Đây là chữ ký người mời'), h('button', { class: letter ? '' : 'main', onclick: () => send('other') }, 'Cắt thành ảnh mới'), h('button', { onclick: () => send('replace'), title: 'Thay ảnh này bằng phần trong khung' }, 'Ghi đè ảnh này'),
+      imgOf(img.id)?.cropped > 0 && h('button', { onclick: () => { close(); restoreCrop(img.id, after); }, title: 'Bỏ lần ghi đè gần nhất' }, '↶ Ảnh trước khi cắt'),
+      h('button', { onclick: close }, 'Huỷ')), scroller];
   }, 'wide');
 }
+// Bỏ lần ghi đè gần nhất, trả lại ảnh trước khi cắt
+const restoreCrop = (id, after) => go(async () => { V = await api('POST', `/api/images/${id}/restore`); drawBatch(); after?.(); toast('Đã lấy lại ảnh trước khi cắt'); });
 const ASK_SIGN = 'Anh/chị nhờ người mời tự ký tên trên giấy trắng bằng bút mực đậm, chụp thẳng và rõ rồi gửi lại giúp em.\n请邀请人本人用深色笔在白纸上签名，正面拍清楚后发给我们。谢谢！';
 
 // Mọi trang PDF xếp dọc, cuộn tới đâu tải tới đó
@@ -592,7 +598,8 @@ function viewer(id) {
         h('div.row', null, h('button', { onclick: () => move(-1), 'aria-label': 'Ảnh trước' }, '←'), h('span.grow.small.soft', null, `${order.indexOf(id) + 1}/${order.length}`), h('button', { onclick: () => move(1), 'aria-label': 'Ảnh sau' }, '→'), h('button', { onclick: close }, 'Đóng')),
         h('div', null, h('h2', null, typeName(img)), h('p.soft.small', null, a?.summary || ''), h('p.mono.soft', null, img.name)),
         img.ext === 'pdf' && h('a.btn', { href: `/api/images/${id}/file`, target: '_blank', rel: 'noopener' }, 'Mở PDF gốc'),
-        img.ext !== 'pdf' && h('button', { onclick: () => cropper(img, () => d.isConnected && draw()) }, 'Cắt ảnh'),
+        img.ext !== 'pdf' && h('div.row', null, h('button', { onclick: () => cropper(img, () => d.isConnected && draw()) }, 'Cắt ảnh'),
+          img.cropped > 0 && h('button', { onclick: () => restoreCrop(id, () => d.isConnected && draw()), title: 'Bỏ lần ghi đè gần nhất' }, '↶ Ảnh trước khi cắt')),
         h('label.f', null, 'Loại giấy', sel([...(img.type ? [] : [['', 'Chưa nhận diện']]), ...Object.entries(V.labels)], img.type, (v) => v && change({ doc_type: v }))),
         h('label.f', null, 'Của ai', sel([['', 'Tự nhận / không của riêng ai'], ...V.people.map((p) => [p.id, pName(p.id)])], img.owner, (v) => change({ person_id: v }))),
         uses.length > 0 && h('div.small', null, h('b', null, 'Đang dùng làm'), uses.map((u) => h('div.mono', null, shorten(u.split(': ')[0]), ': ', shorten(u.split(': ')[1])))),

@@ -64,6 +64,9 @@ if (!db.prepare("SELECT 1 x FROM pragma_table_info('images') WHERE name = 'orig_
 // số trang PDF, biết sau khi vẽ ảnh xem trước
 if (!db.prepare("SELECT 1 x FROM pragma_table_info('images') WHERE name = 'pages'").get()) db.exec('ALTER TABLE images ADD COLUMN pages INTEGER NOT NULL DEFAULT 0');
 
+// ghi đè ảnh bằng phần đã cắt: các bản trước, để lấy lại được. [{ sha, ext, size, analysis, orig_sha }]
+if (!db.prepare("SELECT 1 x FROM pragma_table_info('images') WHERE name = 'history'").get()) db.exec("ALTER TABLE images ADD COLUMN history TEXT NOT NULL DEFAULT '[]'");
+
 const cache = new Map();
 const prep = (sql) => cache.get(sql) || (cache.set(sql, db.prepare(sql)), cache.get(sql));
 module.exports = {

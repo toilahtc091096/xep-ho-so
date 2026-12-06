@@ -201,6 +201,12 @@ test('thư mời ký bút xanh: tự cắt chữ ký; tự khoanh vùng cắt l�
   const r = await sharp(await an.get(`/api/images/${img}/file`)).metadata();
   assert.ok(Math.abs(r.width - 898) < 3 && Math.abs(r.height - 1280) < 3, `${r.width}x${r.height}`);
   assert.equal((await an.post(`/api/batches/${id}/images?name=thu.jpg`, letter)).duplicate, true);
+  assert.equal(v.images.find((i) => i.id === img).cropped, 1);
+  // lấy lại ảnh trước khi cắt
+  v = await an.post(`/api/images/${img}/restore`);
+  assert.equal(thu().ext, 'jpg');
+  assert.equal((await sharp(await an.get(`/api/images/${img}/file`)).metadata()).width, 1795);
+  await an.post(`/api/images/${img}/restore`, {}, 400);
   await an.del(`/api/batches/${id}`, 403);
   await boss.del(`/api/batches/${id}`);
 });
