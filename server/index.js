@@ -270,6 +270,8 @@ app.patch('/api/batches/:id', (req, res) => {
 app.delete('/api/batches/:id', async (req, res) => {
   const b = batchFor(req, req.params.id);
   if (req.user.role !== 'admin') throw fail(403, 'Chỉ quản trị được xoá đợt');
+  // r2=1: xoá cả file công cụ đã đẩy lên R2. Lỗi giữa chừng thì dừng, đợt còn nguyên để xoá lại
+  if (req.query.r2 === '1' && pushedBatch(b.id)) for (const d of db.all('SELECT * FROM dossiers WHERE batch_id = ?', b.id)) await wipeR2(b, d, false);
   mistakes.dropDrafts(b.id);
   db.run('DELETE FROM batches WHERE id = ?', b.id);
   await fsp.rm(path.join(FILES, String(b.id)), { recursive: true, force: true });
@@ -613,14 +615,17 @@ app.patch('/api/items/:id', async (req, res) => {
   });
   sendView(res, batch);
 });
+function dropItem(batch, d, item) {
+  const { images, setup } = load(batch);
+  const image = images.find((i) => i.id === item.image_id);
+  mistakes.fromItem(batch, setup, d, { ...item, removed: 1 }, image);
+  if (item.suggested) db.run('UPDATE items SET removed = 1 WHERE id = ?', item.id);
+  else db.run('DELETE FROM items WHERE id = ?', item.id);
+}
 app.delete('/api/items/:id', (req, res) => {
   const { item, d, batch } = itemFor(req, req.params.id);
   db.tx(() => {
-    const { images, setup } = load(batch);
-    const image = images.find((i) => i.id === item.image_id);
-    mistakes.fromItem(batch, setup, d, { ...item, removed: 1 }, image);
-    if (item.suggested) db.run('UPDATE items SET removed = 1 WHERE id = ?', item.id);
-    else db.run('DELETE FROM items WHERE id = ?', item.id);
+    dropItem(batch, d, item);
     touch(batch.id);
   });
   sendView(res, batch);
@@ -726,6 +731,70 @@ app.post('/api/dossiers/:id/push-finish', async (req, res) => {
   if (!items.length || items.some((i) => ours.get(keyOf(d, i)) !== i.sha)) throw fail(409, 'Còn file chưa lên R2, chưa xoá tên cũ');
   for (const k of ours.keys()) if (!want.has(k)) { await r2.del(bucket, k); db.run('DELETE FROM r2_objects WHERE key = ?', k); }
   mistakes.commit(batch.id, d.id); // hồ sơ đã chốt: lúc này mới ghi lịch sử sai, so với gợi ý ban đầu
+  touch(batch.id);
+  sendView(res, batch);
+});
+
+// ---------- R2: xem và sửa hồ sơ đã đẩy ----------
+// name = tên file trong thư mục hồ sơ, không cho đi ra ngoài thư mục
+function r2File(d, name) {
+  const n = String(name || '');
+  if (!n || n.includes('/') || n.includes('\\') || n === '.' || n === '..') throw fail(400, 'Tên file không hợp lệ');
+  return `${r2.folderKey(d.folder)}${n}`;
+}
+// Những gì đang thật sự nằm trên R2, so với hồ sơ
+app.get('/api/dossiers/:id/r2', async (req, res) => {
+  const { d, batch } = dossierFor(req, req.params.id);
+  const bucket = bucketFor(batch);
+  const dir = r2.folderKey(d.folder);
+  const objs = await r2.objects(bucket, dir);
+  const items = activeItems(d.id);
+  const byKey = new Map(items.map((i) => [keyOf(d, i), i]));
+  const ours = new Map(db.all('SELECT key, sha FROM r2_objects WHERE dossier_id = ?', d.id).map((o) => [o.key, o.sha]));
+  const there = new Set(objs.map((o) => o.key));
+  res.json({
+    bucket, path: dir, house: HOUSES.find((x) => x.id === batch.house)?.name || '',
+    // synced = giống hồ sơ; changed = hồ sơ có bản mới hơn; old = tên cũ công cụ đã đẩy, hồ sơ không còn; foreign = không do hồ sơ này đẩy
+    files: objs.map((o) => {
+      const i = byKey.get(o.key);
+      return { name: o.key.slice(dir.length), size: o.size, modified: o.modified, itemId: i?.id || 0, imageId: i?.image_id || 0,
+        state: i ? (ours.get(o.key) === i.sha ? 'synced' : 'changed') : ours.has(o.key) ? 'old' : 'foreign' };
+    }).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })),
+    missing: items.filter((i) => !there.has(keyOf(d, i))).map((i) => ({ itemId: i.id, imageId: i.image_id, name: `${i.stem}.${i.ext}` })),
+  });
+});
+app.get('/api/dossiers/:id/r2/file', async (req, res) => {
+  const { d, batch } = dossierFor(req, req.params.id);
+  const key = r2File(d, req.query.name);
+  const o = await r2.get(bucketFor(batch), key);
+  const ext = key.split('.').pop().toLowerCase();
+  res.set('Cache-Control', 'no-store').type(r2.MIME[ext] || o.ContentType || 'application/octet-stream');
+  res.send(Buffer.from(await o.Body.transformToByteArray()));
+});
+// Xoá 1 file trên R2. File đang thuộc hồ sơ thì bỏ luôn khỏi hồ sơ, để lần đẩy sau không đẩy lại
+app.delete('/api/dossiers/:id/r2/file', async (req, res) => {
+  const { d, batch } = dossierFor(req, req.params.id);
+  const key = r2File(d, req.query.name);
+  await r2.del(bucketFor(batch), key);
+  db.tx(() => {
+    db.run('DELETE FROM r2_objects WHERE key = ?', key);
+    const item = activeItems(d.id).find((i) => keyOf(d, i) === key);
+    if (item) dropItem(batch, d, item);
+    touch(batch.id);
+  });
+  sendView(res, batch);
+});
+// Xoá cả hồ sơ trên R2. all = xoá cả file không do công cụ đẩy. Hồ sơ trong công cụ giữ nguyên, đẩy lại được
+async function wipeR2(batch, d, all) {
+  const bucket = bucketFor(batch);
+  const keys = new Set(db.all('SELECT key FROM r2_objects WHERE dossier_id = ?', d.id).map((o) => o.key));
+  if (all) for (const k of await r2.list(bucket, r2.folderKey(d.folder))) keys.add(k);
+  for (const k of keys) { await r2.del(bucket, k); db.run('DELETE FROM r2_objects WHERE key = ?', k); }
+  return keys.size;
+}
+app.delete('/api/dossiers/:id/r2', async (req, res) => {
+  const { d, batch } = dossierFor(req, req.params.id);
+  await wipeR2(batch, d, req.query.all === '1');
   touch(batch.id);
   sendView(res, batch);
 });

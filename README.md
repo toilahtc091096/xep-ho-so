@@ -69,7 +69,16 @@ Số này là ước tính (chưa gồm thuế, và lần gọi bị đứt mạ
 
 File nằm ở `<R2_PREFIX><tên thư mục>/<tên file>`. Tên thư mục không có dấu và dấu cách.
 Đổi tên sau khi đã đẩy thì bấm **Cập nhật R2**: công cụ đẩy đủ tên mới rồi mới xoá tên cũ.
-Công cụ chỉ xoá file do chính nó đẩy lên. Xoá đợt trong công cụ không xoá file trên R2.
+Công cụ chỉ xoá file do chính nó đẩy lên. Xoá đợt trong công cụ không xoá file trên R2, trừ khi tích "Xoá luôn các hồ sơ đã đẩy lên R2".
+
+Hồ sơ đã đẩy có nút **Quản lý trên R2**: xem những gì đang thật sự nằm trong thư mục trên R2 và so với hồ sơ.
+Ở đó làm được, và mỗi việc áp dụng lên R2 ngay:
+
+- **Xem** từng file trên R2.
+- **Đổi tên**: đổi trong hồ sơ rồi đẩy tên mới, xoá tên cũ. Các thay đổi khác đang chờ cũng lên cùng.
+- **Xoá** 1 file: xoá trên R2 và bỏ khỏi hồ sơ. File không do công cụ đẩy cũng xoá được, có hỏi lại.
+- **Thêm file**: chọn ô, chọn ảnh có sẵn hoặc tải từ máy, bấm "Xong" là đẩy lên.
+- **Xoá cả hồ sơ trên R2**: hồ sơ trong công cụ giữ nguyên, đẩy lại được. Muốn xoá cả file lạ trong thư mục thì tích thêm.
 
 ## Điểm đã chốt, khác hoặc rõ hơn file quy tắc
 

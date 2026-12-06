@@ -1,6 +1,6 @@
 'use strict';
 const fs = require('node:fs/promises');
-const { S3Client, PutObjectCommand, DeleteObjectCommand, ListObjectsV2Command } = require('@aws-sdk/client-s3');
+const { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, ListObjectsV2Command } = require('@aws-sdk/client-s3');
 const cfg = require('./config');
 
 const c = cfg.r2;
@@ -37,14 +37,18 @@ module.exports = {
   folderKey: (folder) => `${c.prefix}${folder}/`,
   put: async (bucket, key, file, ext) => send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: await fs.readFile(file), ContentType: MIME[ext] })),
   del: (bucket, key) => send(new DeleteObjectCommand({ Bucket: bucket, Key: key })),
-  async list(bucket, prefix) {
-    const keys = [];
-    let token;
-    do {
-      const r = await send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: token }));
-      keys.push(...(r.Contents || []).map((o) => o.Key));
-      token = r.IsTruncated ? r.NextContinuationToken : undefined;
-    } while (token);
-    return keys;
-  },
+  get: (bucket, key) => send(new GetObjectCommand({ Bucket: bucket, Key: key })),
+  list: async (bucket, prefix) => (await objects(bucket, prefix)).map((o) => o.key),
+  objects,
 };
+// mọi file dưới 1 thư mục: { key, size, modified }
+async function objects(bucket, prefix) {
+  const out = [];
+  let token;
+  do {
+    const r = await send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: token }));
+    out.push(...(r.Contents || []).map((o) => ({ key: o.Key, size: Number(o.Size) || 0, modified: o.LastModified ? new Date(o.LastModified).getTime() : 0 })));
+    token = r.IsTruncated ? r.NextContinuationToken : undefined;
+  } while (token);
+  return out;
+}

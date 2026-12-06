@@ -41,9 +41,13 @@ test.before(async () => {
       bucket.set(key, b); return res.end();
     }
     if (req.method === 'DELETE') { bucket.delete(key); res.statusCode = 204; return res.end(); }
+    if (!u.searchParams.has('list-type')) { // GetObject
+      if (!bucket.has(key)) { res.statusCode = 404; return res.end('<Error><Code>NoSuchKey</Code></Error>'); }
+      return res.end(bucket.get(key));
+    }
     const p = u.searchParams.get('prefix');
     res.setHeader('content-type', 'application/xml');
-    res.end(`<ListBucketResult><IsTruncated>false</IsTruncated>${[...bucket.keys()].filter((k) => k.startsWith(p)).map((k) => `<Contents><Key>${k}</Key></Contents>`).join('')}</ListBucketResult>`);
+    res.end(`<ListBucketResult><IsTruncated>false</IsTruncated>${[...bucket.keys()].filter((k) => k.startsWith(p)).map((k) => `<Contents><Key>${k}</Key><Size>${bucket.get(k).length}</Size></Contents>`).join('')}</ListBucketResult>`);
   });
   Object.assign(process.env, {
     NO_DOTENV: '1', PORT: '0', HOST: '127.0.0.1', DATA_DIR: tmp, ADMIN_USER: 'sep', ADMIN_PASSWORD: 'matkhau-sep',
@@ -317,6 +321,48 @@ test('R2: đẩy, đổi tên thì xoá tên cũ, file lạ không bị xoá, l�
   assert.deepEqual((await an.get(`/api/dossiers/${d.id}/push-plan`)).add, ['qmoi_1.png']);
 });
 
+test('quản lý trên R2: xem, xoá từng file, xoá cả hồ sơ', async () => {
+  const d = dossier(ME);
+  const dir = 'ho-so/Ho_so_moi/';
+  await push(an, d.id);
+  bucket.set(`${dir}la.jpg`, Buffer.from('la'));
+  await binh.get(`/api/dossiers/${d.id}/r2`, 404);
+  let r = await an.get(`/api/dossiers/${d.id}/r2`);
+  assert.equal(r.path, dir);
+  assert.equal(r.files.length, 17);
+  assert.deepEqual(r.missing, []);
+  assert.equal(r.files.find((f) => f.name === 'la.jpg').state, 'foreign');
+  const q = r.files.find((f) => f.name === 'qmoi_1.png');
+  assert.equal(q.state, 'synced');
+  assert.ok(q.itemId && q.size > 0);
+  assert.deepEqual(await an.get(`/api/dossiers/${d.id}/r2/file?name=qmoi_1.png`), bucket.get(`${dir}qmoi_1.png`));
+  await an.get(`/api/dossiers/${d.id}/r2/file?name=..%2F..%2Fx`, 400);
+
+  // xoá 1 file thuộc hồ sơ: mất trên R2 và bỏ khỏi hồ sơ
+  V = await an.del(`/api/dossiers/${d.id}/r2/file?name=qmoi_1.png`);
+  assert.equal(bucket.has(`${dir}qmoi_1.png`), false);
+  assert.equal(file(ME, 'qmoi_1'), undefined);
+  assert.equal(dossier(ME).items.length, 15);
+  r = await an.get(`/api/dossiers/${d.id}/r2`);
+  assert.equal(r.files.length, 16);
+  assert.ok(dossier(ME).items.every((i) => i.cloud === 'synced'), 'xoá xong thì phần còn lại vẫn đồng bộ');
+  // xoá file lạ
+  V = await an.del(`/api/dossiers/${d.id}/r2/file?name=la.jpg`);
+  assert.equal(bucket.has(`${dir}la.jpg`), false);
+
+  // xoá cả hồ sơ: file lạ chỉ mất khi chọn all
+  bucket.set(`${dir}la.jpg`, Buffer.from('la'));
+  V = await an.del(`/api/dossiers/${d.id}/r2`);
+  assert.deepEqual([...bucket.keys()].filter((k) => k.startsWith(dir)), [`${dir}la.jpg`]);
+  assert.equal(dossier(ME).pushed, 0);
+  assert.equal(dossier(ME).items.length, 15, 'hồ sơ trong công cụ còn nguyên');
+  V = await an.del(`/api/dossiers/${d.id}/r2?all=1`);
+  assert.equal([...bucket.keys()].filter((k) => k.startsWith(dir)).length, 0);
+  // đẩy lại được
+  await push(an, d.id);
+  assert.equal([...bucket.keys()].filter((k) => k.startsWith(dir)).length, 15);
+});
+
 test('ZIP giải nén được', async () => {
   const z = path.join(tmp, 'a.zip');
   fs.writeFileSync(z, await an.get(`/api/dossiers/${dossier(CON).id}/zip`));
@@ -334,7 +380,11 @@ test('khoá tài khoản là mất quyền ngay; xoá đợt thì lịch sử sa
   await binh.login('binh.nv', 'matkhau-123', 403);
   const n = (await an.get('/api/mistakes')).list.length;
   await an.del(`/api/batches/${B}`, 403);
-  await boss.del(`/api/batches/${B}`);
+  const ours = [...bucket.keys()].filter((k) => k.startsWith('ho-so/Ho_so_moi/'));
+  assert.ok(ours.length);
+  bucket.set('ho-so/Ho_so_moi/la.jpg', Buffer.from('la'));
+  await boss.del(`/api/batches/${B}?r2=1`);
+  assert.deepEqual([...bucket.keys()].filter((k) => k.startsWith('ho-so/Ho_so_moi/')), ['ho-so/Ho_so_moi/la.jpg'], 'xoá đợt kèm R2: chỉ xoá file công cụ đẩy');
   assert.equal(fs.existsSync(path.join(tmp, 'files', String(B))), false);
   assert.equal((await an.get('/api/mistakes')).list.length, n);
   assert.equal((await an.get('/api/costs')).all.calls, KEYS.length, 'xoá đợt thì tiền đã tiêu vẫn còn');

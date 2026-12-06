@@ -173,8 +173,11 @@ async function homePage() {
       h('div.row', null, b.dossiers.map((d) => h('span.tag', { class: d.pushed ? 'cloud' : '' }, `${d.title}: ${d.files} file${d.pushed ? ', đã lên R2' : ''}`)), !b.dossiers.length && h('span.soft.small', null, 'Chưa tạo hồ sơ')),
       costBox(b),
       me.role === 'admin' && h('button.tiny.danger', { onclick: () => go(async () => {
-        if (!(await ask(`Xoá đợt "${b.name}"?`, ['Ảnh và hồ sơ trong đợt này bị xoá hẳn khỏi công cụ.', 'File đã đẩy lên R2 và lịch sử sai vẫn còn.'], 'Xoá đợt'))) return;
-        await api('DELETE', `/api/batches/${b.id}`); render();
+        const up = b.dossiers.some((d) => d.pushed);
+        const cb = h('input', { type: 'checkbox' });
+        if (!(await ask(`Xoá đợt "${b.name}"?`, ['Ảnh và hồ sơ trong đợt này bị xoá hẳn khỏi công cụ. Lịch sử sai vẫn còn.',
+          up ? h('label.row', null, cb, 'Xoá luôn các hồ sơ đã đẩy lên R2 (chỉ file công cụ đẩy)') : ''], 'Xoá đợt', true))) return;
+        await api('DELETE', `/api/batches/${b.id}${up && cb.checked ? '?r2=1' : ''}`); render();
       }) }, 'Xoá'))),
   ];
 }
@@ -341,11 +344,11 @@ async function uploadTo(files, slot) {
   for (const id of await upload(files, slot === 'info')) { if (cur()?.id !== d) return; await addTo(id, slot); }
 }
 // Bấm vào một ô: chọn ảnh có sẵn hoặc tải ảnh mới. 1 ảnh dùng được cho nhiều ô
-function picker(s) {
+function picker(s, onClose) {
   // ảnh chưa dùng lên trước; chốt thứ tự lúc mở để ảnh không nhảy chỗ khi bấm chọn
   const n = (i) => cur().items.filter((x) => x.imageId === i.id).length;
   const ids = [...V.images].sort((a, b) => n(a) - n(b)).map((i) => i.id);
-  dialog((close, dlg) => {
+  const dlg0 = dialog((close, dlg) => {
     const draw = () => {
       const d = cur();
       const top = dlg.scrollTop;
@@ -362,6 +365,7 @@ function picker(s) {
     queueMicrotask(draw);
     return [];
   }, 'wide');
+  if (onClose) dlg0.addEventListener('close', onClose);
 }
 // Đang kéo thì hiện mọi ô trên 1 thanh, khỏi phải cuộn trang tìm ô.
 // Thanh nằm phía đối diện chỗ bắt đầu kéo, để không che các ô quanh đó.
@@ -473,7 +477,7 @@ function boardStep() {
   const off = d.warnings.filter((w) => w.ignored);
   const unused = V.images.filter((i) => !d.items.some((x) => x.imageId === i.id));
   const ignore = (w, on) => save(() => api('PATCH', `/api/dossiers/${d.id}`, on ? { ignore: w.id } : { unignore: w.id }));
-  const changes = d.items.filter((i) => i.cloud !== 'synced').length + d.stale;
+  const changes = changesOf(d);
   const chip = (s) => dropOn(h('button.chip', { title: s.hint, onclick: () => picker(s) }, '+ ', h('b.mono', null, s.slot), ` ${s.label}`), { slot: s.slot });
   const rail = dropOn(h('div.card.rail.stack', null, h('h2', null, `Ảnh ngoài hồ sơ này (${unused.length})`), h('p.soft.small', null, 'Kéo ảnh vào ô bên phải. Kéo file từ ô này sang ô khác để thêm bản sao. Kéo file ra đây để bỏ.'),
     unused.map((i) => h('div.shot', { ...drag('image', i.id), class: i.why ? 'warn' : '' }, pic(i), h('b.small', null, typeName(i)), h('span.soft.small', null, i.why || `Đang dùng ở hồ sơ khác${i.owner ? `. Của ${pName(i.owner)}` : ''}`),
@@ -497,6 +501,7 @@ function boardStep() {
       odd.length > 0 && h('section.slot', null, h('h3', null, 'Tên không thuộc loại visa này'), h('div.grid', null, odd.map((it) => itemCard(it, same(it)))))),
     h('div', null, h('p.soft.small', null, 'Ô khác: bấm để chọn ảnh, hoặc kéo ảnh vào'), h('div.chips', null, V.slots.filter((s) => !known.includes(s) || listMode).map(chip))))),
     h('div.bar', null, h('span.grow', null, `${d.items.length} file. `, warnCount(d) ? h('b', null, `${warnCount(d)} chỗ cần xem`) : 'Không còn cảnh báo'), h('a.btn', { href: `/api/dossiers/${d.id}/zip` }, 'Tải ZIP'),
+      d.pushed > 0 && h('button', { onclick: () => r2Panel(d.id) }, 'Quản lý trên R2'),
       h('button.main', { disabled: Object.values(pushing).includes('run') || (d.pushed > 0 && !changes), onclick: () => pushDialog(d) }, !d.pushed ? 'Đẩy hồ sơ này lên R2' : changes ? `Cập nhật R2 (${changes} thay đổi)` : 'Đã đồng bộ R2')),
   ];
 }
@@ -512,12 +517,16 @@ async function pushDialog(d) {
     part('Thêm', plan.add), part('Ghi đè', plan.overwrite), part('Xoá tên cũ', plan.remove),
     plan.foreign.length > 0 && h('div.note.warn', null, `Thư mục này đang có ${plan.foreign.length} file không do hồ sơ này đẩy: ${plan.foreign.map(shorten).join(', ')}. Công cụ không xoá các file đó, nhưng hệ thống khai visa có thể đọc nhầm.`),
     !plan.push.length && !plan.remove.length && 'R2 đã giống hồ sơ này, không có gì để đẩy.'].filter(Boolean), 'Đẩy lên R2');
-  if (!yes) return;
+  if (yes) await runPush(d, plan);
+}
+// Đẩy theo kế hoạch: file mới lên hết rồi mới xoá tên cũ. Trả về true khi R2 đã giống hồ sơ
+async function runPush(d, plan) {
   pushing = Object.fromEntries(plan.push.map((i) => [i, 'run']));
   drawBatch();
   const batch = V.id;
   await pool(plan.push, 3, async (i) => { try { await api('POST', `/api/items/${i}/push`); pushing[i] = 'ok'; } catch (e) { pushing[i] = e.message; } if (V?.id === batch && step === 3 && !editing) drawBatch(); });
   const bad = Object.values(pushing).filter((x) => x !== 'ok');
+  let ok = false;
   if (bad.length) {
     toast(`${bad.length} file chưa lên: ${bad[0]}. Bấm nút R2 lần nữa để đẩy tiếp các file lỗi`, { bad: true });
     pushing = Object.fromEntries(Object.entries(pushing).filter(([, x]) => x !== 'ok'));
@@ -525,9 +534,96 @@ async function pushDialog(d) {
   } else {
     const v = await go(() => api('POST', `/api/dossiers/${d.id}/push-finish`));
     pushing = {};
-    if (v) { if (V?.id === batch) V = v; toast(`${d.items.length}/${d.items.length} file đã ở trên R2`); }
+    if (v) { if (V?.id === batch) V = v; ok = true; toast(`${d.items.length}/${d.items.length} file đã ở trên R2`); }
   }
   if (V?.id === batch) drawBatch();
+  return ok;
+}
+// Cập nhật R2 ngay, không hỏi lại (dùng sau khi sửa trong bảng R2)
+async function syncR2(d) {
+  const plan = await go(() => api('GET', `/api/dossiers/${d.id}/push-plan`));
+  if (!plan) return false;
+  if (plan.blockers.length) { toast(`Chưa cập nhật được R2. ${plan.blockers.join('. ')}`, { bad: true }); return false; }
+  return runPush(d, plan);
+}
+const changesOf = (d) => d.items.filter((i) => i.cloud !== 'synced').length + d.stale;
+const kb = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
+// ---------- Quản lý hồ sơ trên R2: xem, thêm, đổi tên, xoá từng file, xoá cả hồ sơ ----------
+const R2_STATE = { synced: ['cloud', 'Giống hồ sơ'], changed: ['warn', 'Hồ sơ có bản mới hơn'], old: ['warn', 'Tên cũ, hồ sơ không còn'], foreign: ['err', 'Không do công cụ đẩy'] };
+function r2Panel(dossierId) {
+  dialog((close, dlg) => {
+    let data = null;
+    const d = () => V.dossiers.find((x) => x.id === dossierId);
+    const load = async () => { data = await go(() => api('GET', `/api/dossiers/${dossierId}/r2`)); draw(); };
+    // làm 1 việc rồi tải lại bảng
+    const act = async (fn) => { dlg.classList.add('busy'); try { await fn(); } finally { dlg.classList.remove('busy'); } await load(); };
+    const fileUrl = (name) => `/api/dossiers/${dossierId}/r2/file?name=${encodeURIComponent(name)}`;
+    const thumbOf = (f) => (f.imageId && imgOf(f.imageId) ? pic(imgOf(f.imageId), true) : h('a.pic.s', { href: fileUrl(f.name), target: '_blank', rel: 'noopener', title: 'Mở file trên R2' }, h('b', null, f.name.split('.').pop().toUpperCase())));
+    const waiting = () => { const n = changesOf(d()); return n ? ` Hồ sơ đang có ${n} thay đổi khác chưa lên R2, sẽ lên cùng.` : ''; };
+
+    const rename = (f) => {
+      const it = d().items.find((i) => i.id === f.itemId);
+      if (!it) return;
+      const inp = h('input.mono', { value: it.stem, size: 36, spellcheck: 'false', 'aria-label': 'Tên mới, không có đuôi' });
+      dialog((c2) => h('form.stack', { onsubmit: (e) => { e.preventDefault(); c2(); act(async () => {
+        const stem = inp.value.trim();
+        if (!stem || stem === it.stem) return;
+        const v = await go(() => api('PATCH', `/api/items/${it.id}`, { stem }));
+        if (!v) return;
+        V = v; drawBatch();
+        await syncR2(d());
+      }); } }, h('h2', null, `Đổi tên ${f.name}`), h('label.f', null, 'Tên mới', h('div.row', null, inp, h('span.mono.soft', null, `.${it.ext}`))),
+      h('p.soft.small', null, `Đổi trong hồ sơ rồi cập nhật R2 ngay: đẩy file tên mới, xoá tên cũ.${waiting()}`), h('div.row', null, h('button.main', null, 'Đổi tên'), h('button', { type: 'button', onclick: c2 }, 'Huỷ'))));
+      setTimeout(() => { inp.focus(); inp.select(); });
+    };
+    const remove = async (f) => {
+      const text = f.itemId ? [`Xoá ${f.name} trên R2 và bỏ file này khỏi hồ sơ.`, 'Ảnh gốc vẫn còn trong đợt, thêm lại được.']
+        : f.state === 'foreign' ? [`${f.name} không do công cụ đẩy lên (có thể ai đó tự tải lên).`, 'Xoá hẳn trên R2, không lấy lại được.'] : [`Xoá tên cũ ${f.name} trên R2.`];
+      if (!(await ask(`Xoá ${f.name}?`, text, 'Xoá trên R2', true))) return;
+      act(async () => { const v = await go(() => api('DELETE', `${fileUrl(f.name)}`)); if (v) { V = v; drawBatch(); toast(`Đã xoá ${f.name} trên R2`); } });
+    };
+    const wipe = () => {
+      const all = h('input', { type: 'checkbox' });
+      const foreign = data.files.filter((f) => f.state === 'foreign').length;
+      dialog((c2) => h('div.stack', null, h('h2', null, `Xoá cả hồ sơ ${d().title} trên R2?`),
+        h('p', null, `Xoá ${data.files.length - foreign} file công cụ đã đẩy trong ${data.bucket}/${data.path}.`),
+        h('p', null, 'Hồ sơ trong công cụ vẫn giữ nguyên, sau này bấm "Đẩy hồ sơ này lên R2" để đẩy lại.'),
+        foreign > 0 && h('label.row', null, all, `Xoá luôn ${foreign} file không do công cụ đẩy`),
+        h('div.row', null, h('button.main.danger', { onclick: () => { c2(); act(async () => { const v = await go(() => api('DELETE', `/api/dossiers/${dossierId}/r2${all.checked ? '?all=1' : ''}`)); if (v) { V = v; drawBatch(); toast('Đã xoá hồ sơ trên R2'); } }); } }, 'Xoá trên R2'), h('button', { onclick: c2 }, 'Huỷ'))));
+    };
+    const add = () => {
+      const pickSlot = sel([['', 'Chọn ô…'], ...V.slots.map((s) => [s.slot, `${s.slot === 'basic' ? 'cơ bản' : s.slot}: ${s.label}`])], '', (v) => {
+        if (!v) return;
+        close();
+        tab = dossierId; drawBatch();
+        // chọn xong ảnh thì đẩy luôn rồi mở lại bảng R2
+        picker(V.slots.find((s) => s.slot === v), async () => { if (changesOf(d())) await syncR2(d()); r2Panel(dossierId); });
+      }, { 'aria-label': 'Thêm vào ô' });
+      dialog((c2) => h('div.stack', null, h('h2', null, 'Thêm file vào hồ sơ trên R2'), h('p.soft.small', null, 'Chọn ô, rồi chọn ảnh có sẵn hoặc tải file từ máy. Bấm "Xong" là file được đẩy lên R2.'), pickSlot, h('div', null, h('button', { onclick: c2 }, 'Huỷ'))));
+    };
+
+    const draw = () => {
+      const x = d();
+      if (!x) return close();
+      const n = changesOf(x);
+      const row = (f) => h('tr', null, h('td', null, thumbOf(f)), h('td.mono', null, f.name), h('td.small', null, f.size ? kb(f.size) : ''), h('td.small.soft', null, f.modified ? when(f.modified) : ''),
+        h('td', null, h(`span.tag.${R2_STATE[f.state][0]}`, null, R2_STATE[f.state][1])),
+        h('td', null, h('div.row', null, h('a.btn.tiny', { href: fileUrl(f.name), target: '_blank', rel: 'noopener' }, 'Xem'),
+          f.itemId > 0 && h('button.tiny', { onclick: () => rename(f) }, 'Đổi tên'),
+          h('button.tiny.danger', { onclick: () => remove(f) }, 'Xoá'))));
+      dlg.replaceChildren(h('div.stack', null,
+        h('div.row', null, h('div.grow', null, h('h2', null, `Hồ sơ ${x.title} trên R2`), h('div.mono.soft.small', null, data ? `${data.house ? `Nhà ${data.house} · ` : ''}${data.bucket}/${data.path}` : 'Đang đọc R2…')),
+          h('button', { onclick: load }, 'Tải lại'), h('button', { onclick: add }, '+ Thêm file'), data?.files.length > 0 && h('button.danger', { onclick: wipe }, 'Xoá cả hồ sơ trên R2'), h('button.main', { onclick: close }, 'Đóng')),
+        n > 0 && h('div.note.warn.row', null, h('span.grow', null, `Hồ sơ có ${n} thay đổi chưa lên R2.`), h('button.tiny.main', { onclick: () => act(() => syncR2(x)) }, 'Cập nhật R2 ngay')),
+        data && h('div.scroll', null, h('table', null, h('thead', null, h('tr', null, ['', 'Tên trên R2', 'Dung lượng', 'Đẩy lúc', 'Trạng thái', ''].map((t) => h('th', null, t)))),
+          h('tbody', null, data.files.map(row),
+            data.missing.map((m) => h('tr', null, h('td', null, imgOf(m.imageId) && pic(imgOf(m.imageId), true)), h('td.mono', null, m.name), h('td'), h('td'), h('td', null, h('span.tag.warn', null, 'Chưa lên R2')), h('td'))),
+            !data.files.length && !data.missing.length && h('tr', null, h('td', { colspan: 6 }, h('p.soft', null, 'Thư mục trên R2 đang trống.'))))))));
+    };
+    queueMicrotask(() => { draw(); load(); });
+    return [];
+  }, 'wide');
 }
 
 // ---------- Cắt ảnh ----------
