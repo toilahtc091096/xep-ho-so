@@ -3,6 +3,8 @@
 Thả ảnh giấy tờ tải từ Zalo vào, AI đọc từng giấy, công cụ tự xếp thành hồ sơ và đặt tên file theo
 [QUY_TAC_DOI_TEN_FILE.md](QUY_TAC_DOI_TEN_FILE.md). Người dùng kiểm tra, sửa tên trực tiếp, rồi đẩy lên R2.
 
+Cài lên VPS, cập nhật bản mới, quản lý tài khoản bằng dòng lệnh: xem [DEPLOY.md](DEPLOY.md).
+
 ## Chạy lần đầu
 
 Cần Node 22.13 trở lên.
@@ -40,13 +42,14 @@ Hàng, cột, sheet đang ẩn thì không in. File có mật khẩu không chuy
 | | Nhân viên | Quản trị |
 | --- | --- | --- |
 | Đợt, ảnh, hồ sơ | Của mình | Tất cả |
+| Xoá đợt | Không | Có |
 | Lịch sử sai | Của mình | Tất cả |
-| Tài khoản | Đổi mật khẩu của mình | Thêm, khoá, đổi quyền, đặt lại mật khẩu |
+| Tài khoản | Đổi mật khẩu của mình | Thêm, sửa, khoá, xoá, đổi quyền, đặt lại mật khẩu |
 
 ## Lịch sử sai
 
-Mỗi lần người dùng sửa gợi ý (tên, loại giấy, chủ giấy, quan hệ, thêm hoặc bỏ file), công cụ ghi lại gợi ý sai,
-bản đã sửa và nguyên nhân. Sửa về đúng gợi ý thì dòng đó tự mất. Dữ liệu này để người phụ trách sửa quy tắc;
+Khi đẩy hồ sơ lên R2, công cụ so bản cuối với gợi ý ban đầu (tên, loại giấy, chủ giấy, quan hệ, thêm hoặc bỏ file) và ghi lại gợi ý sai,
+bản đã sửa và nguyên nhân. Các bước sửa giữa chừng không ghi; sửa về đúng gợi ý thì không có dòng nào. Dữ liệu này để người phụ trách sửa quy tắc;
 công cụ **không** tự học từ nó.
 
 | Nguyên nhân | Sửa ở đâu |

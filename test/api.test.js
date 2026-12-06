@@ -339,3 +339,23 @@ test('khoá tài khoản là mất quyền ngay; xoá đợt thì lịch sử sa
   assert.equal((await an.get('/api/mistakes')).list.length, n);
   assert.equal((await an.get('/api/costs')).all.calls, KEYS.length, 'xoá đợt thì tiền đã tiêu vẫn còn');
 });
+
+test('tài khoản: sửa tên đăng nhập, xoá thì đợt chuyển sang người nhận', async () => {
+  await boss.post('/api/users', { username: 'tam.nv', name: 'Tâm', password: 'matkhau-123' });
+  const tam = client();
+  await tam.login('tam.nv', 'matkhau-123');
+  const id = (await tam.post('/api/batches', { name: 'Đợt của Tâm' })).id;
+  const u = () => boss.get('/api/users').then((l) => l.find((x) => x.name === 'Tâm'));
+  await an.patch(`/api/users/${(await u()).id}`, { name: 'x' }, 403);
+  await boss.patch(`/api/users/${(await u()).id}`, { username: 'an.nv' }, 409);
+  await boss.patch(`/api/users/${(await u()).id}`, { username: 'tam2.nv' });
+  assert.equal((await u()).username, 'tam2.nv');
+  const me = await boss.get('/api/me');
+  await boss.del(`/api/users/${me.id}`, 400);
+  await an.del(`/api/users/${(await u()).id}`, 403);
+  await boss.del(`/api/users/${(await u()).id}?to=${me.id}`);
+  assert.equal(await u(), undefined);
+  await tam.get('/api/batches', 401);
+  assert.equal((await boss.get(`/api/batches/${id}`)).userName, 'Quản trị');
+  await boss.del(`/api/batches/${id}`);
+});

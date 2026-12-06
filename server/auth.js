@@ -27,6 +27,42 @@ function checkUsername(u) {
   return v;
 }
 
+// ---------- Dùng chung cho trang Tài khoản và script scripts/user.js ----------
+const ROLES = ['admin', 'staff'];
+const userBy = (key) => db.get(`SELECT * FROM users WHERE ${typeof key === 'number' ? 'id' : 'username'} = ?`, typeof key === 'number' ? key : String(key).trim().toLowerCase());
+const activeAdmins = (exceptId) => db.get("SELECT COUNT(*) n FROM users WHERE role = 'admin' AND active = 1 AND id <> ?", exceptId).n;
+async function createUser({ username, name, password, role }) {
+  const u = checkUsername(username);
+  if (userBy(u)) throw fail(409, 'Tên đăng nhập đã có');
+  if (role !== undefined && !ROLES.includes(role)) throw fail(400, 'Quyền là admin hoặc staff');
+  db.run('INSERT INTO users (username, name, pass, role, created) VALUES (?, ?, ?, ?, ?)', u, String(name || u).trim().slice(0, 80), await hash(checkPassword(password)), role === 'admin' ? 'admin' : 'staff', Date.now());
+  return userBy(u);
+}
+// b = { username?, name?, role?, active?, password? }
+async function updateUser(u, b) {
+  const username = b.username === undefined ? u.username : checkUsername(b.username);
+  if (username !== u.username && userBy(username)) throw fail(409, 'Tên đăng nhập đã có');
+  if (b.role !== undefined && !ROLES.includes(b.role)) throw fail(400, 'Quyền là admin hoặc staff');
+  const role = b.role ?? u.role;
+  const active = b.active === undefined ? u.active : Number(!!b.active);
+  const pass = b.password ? await hash(checkPassword(b.password)) : u.pass;
+  if ((role !== 'admin' || !active) && !activeAdmins(u.id)) throw fail(400, 'Phải còn ít nhất 1 quản trị đang hoạt động');
+  const name = b.name === undefined ? u.name : String(b.name).trim().slice(0, 80) || username;
+  db.run('UPDATE users SET username = ?, role = ?, active = ?, pass = ?, name = ? WHERE id = ?', username, role, active, pass, name, u.id);
+  if (!active || b.password) db.run('DELETE FROM sessions WHERE user_id = ?', u.id);
+  return userBy(u.id);
+}
+// Xoá tài khoản: đợt, lịch sử sai, phí AI của người đó chuyển sang người nhận (to)
+function deleteUser(u, to) {
+  if (!to || to.id === u.id) throw fail(400, 'Chọn người nhận lại các đợt của tài khoản này');
+  if (!to.active) throw fail(400, 'Người nhận đang bị khoá');
+  if (u.role === 'admin' && u.active && !activeAdmins(u.id)) throw fail(400, 'Phải còn ít nhất 1 quản trị đang hoạt động');
+  db.tx(() => {
+    for (const t of ['batches', 'mistakes', 'ai_usage']) db.run(`UPDATE ${t} SET user_id = ? WHERE user_id = ?`, to.id, u.id);
+    db.run('DELETE FROM users WHERE id = ?', u.id); // phiên đăng nhập tự xoá theo
+  });
+}
+
 // Tạo admin khi chưa có tài khoản nào
 async function bootstrap() {
   if (db.get('SELECT 1 x FROM users LIMIT 1')) return;
@@ -93,24 +129,21 @@ function routes(app) {
   app.get('/api/users', admin, (req, res) => res.json(db.all('SELECT u.*, (SELECT COUNT(*) FROM batches b WHERE b.user_id = u.id) n FROM users u ORDER BY u.username').map((u) => ({ ...pub(u), batches: u.n }))));
   app.post('/api/users', admin, async (req, res) => {
     const b = req.body || {};
-    const username = checkUsername(b.username);
-    if (db.get('SELECT 1 x FROM users WHERE username = ?', username)) throw fail(409, 'Tên đăng nhập đã có');
-    db.run('INSERT INTO users (username, name, pass, role, created) VALUES (?, ?, ?, ?, ?)', username, String(b.name || username).trim().slice(0, 80), await hash(checkPassword(b.password)), b.role === 'admin' ? 'admin' : 'staff', Date.now());
+    await createUser({ ...b, role: b.role === 'admin' ? 'admin' : 'staff' });
     res.json({ ok: true });
   });
+  const target = (req) => { const u = userBy(Number(req.params.id) || 0); if (!u) throw fail(404, 'Không có tài khoản này'); return u; };
   app.patch('/api/users/:id', admin, async (req, res) => {
-    const u = db.get('SELECT * FROM users WHERE id = ?', Number(req.params.id) || 0);
-    if (!u) throw fail(404, 'Không có tài khoản này');
     const b = req.body || {};
-    const role = b.role === undefined ? u.role : b.role === 'admin' ? 'admin' : 'staff';
-    const active = b.active === undefined ? u.active : Number(!!b.active);
-    const pass = b.password ? await hash(checkPassword(b.password)) : u.pass;
-    const others = db.get("SELECT COUNT(*) n FROM users WHERE role = 'admin' AND active = 1 AND id <> ?", u.id).n;
-    if ((role !== 'admin' || !active) && !others) throw fail(400, 'Phải còn ít nhất 1 quản trị đang hoạt động');
-    db.run('UPDATE users SET role = ?, active = ?, pass = ?, name = ? WHERE id = ?', role, active, pass, String(b.name || u.name).trim().slice(0, 80), u.id);
-    if (!active || b.password) db.run('DELETE FROM sessions WHERE user_id = ?', u.id);
+    await updateUser(target(req), { username: b.username, name: b.name, role: b.role === undefined ? undefined : b.role === 'admin' ? 'admin' : 'staff', active: b.active, password: b.password });
+    res.json({ ok: true });
+  });
+  app.delete('/api/users/:id', admin, (req, res) => {
+    const u = target(req);
+    if (u.id === req.user.id) throw fail(400, 'Không tự xoá tài khoản đang dùng');
+    deleteUser(u, userBy(Number(req.query.to) || req.user.id));
     res.json({ ok: true });
   });
 }
 
-module.exports = { bootstrap, login, logout, required, routes, fail };
+module.exports = { bootstrap, login, logout, required, routes, fail, userBy, createUser, updateUser, deleteUser };

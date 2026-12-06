@@ -653,9 +653,21 @@ async function accountPage() {
   const users = await api('GET', '/api/users');
   const roles = [['staff', 'Nhân viên: chỉ thấy hồ sơ của mình'], ['admin', 'Quản trị: thấy tất cả']];
   const patch = (u, b) => go(async () => { try { await api('PATCH', `/api/users/${u.id}`, b); toast('Đã lưu'); } finally { render(); } });
+  const edit = (u) => {
+    const un = h('input', { value: u.username, required: true, autocomplete: 'off' }); const nm = h('input', { value: u.name });
+    const rl = h('select', null, options(roles, u.role));
+    dialog((close) => h('form.stack', { onsubmit: (e) => { e.preventDefault(); close(); patch(u, { username: un.value, name: nm.value, role: rl.value }); } },
+      h('h2', null, `Sửa tài khoản ${u.username}`), h('label.f', null, 'Tên đăng nhập', un), h('label.f', null, 'Họ tên', nm), h('label.f', null, 'Quyền', rl), h('button.main', null, 'Lưu')));
+  };
+  const remove = (u) => {
+    const to = h('select', null, options(users.filter((x) => x.id !== u.id && x.active).map((x) => [x.id, `${x.name} (${x.username})`]), me.id));
+    dialog((close) => h('form.stack', { onsubmit: (e) => { e.preventDefault(); close(); go(async () => { try { await api('DELETE', `/api/users/${u.id}?to=${to.value}`); toast(`Đã xoá ${u.username}`); } finally { render(); } }); } },
+      h('h2', null, `Xoá tài khoản ${u.username}?`), h('p', null, `${u.batches} đợt, lịch sử sai và phí AI của người này chuyển sang:`), to,
+      h('p.soft.small', null, 'Người này bị đăng xuất ngay và không đăng nhập lại được. Muốn tạm ngừng thì dùng "Khoá".'), h('button.main.danger', null, 'Xoá tài khoản')));
+  };
   return [
-    h('div.card.scroll', null, h('h2', null, 'Tài khoản'), h('table', null, h('thead', null, h('tr', null, ['Tên đăng nhập', 'Họ tên', 'Quyền', 'Số đợt', 'Trạng thái', ''].map((t) => h('th', null, t)))), h('tbody', null, users.map((u) => h('tr', null, h('td', null, u.username), h('td', null, u.name), h('td', null, sel(roles, u.role, (v) => patch(u, { role: v }), { 'aria-label': `Quyền của ${u.username}` })), h('td', null, u.batches), h('td', null, h(`span.tag.${u.active ? 'ok' : 'err'}`, null, u.active ? 'Đang dùng' : 'Đã khoá')),
-      h('td', null, h('div.row', null, h('button.tiny', { onclick: () => { const p = pass('p', 'new-password'); dialog((close) => h('form.stack', { onsubmit: (e) => { e.preventDefault(); close(); patch(u, { password: p.value }); } }, h('h2', null, `Mật khẩu mới cho ${u.username}`), p, h('p.soft.small', null, 'Người này sẽ bị đăng xuất ở mọi máy.'), h('button.main', null, 'Đặt mật khẩu'))); } }, 'Đặt lại mật khẩu'), h('button.tiny', { onclick: () => patch(u, { active: !u.active }) }, u.active ? 'Khoá' : 'Mở khoá')))))))),
+    h('div.card.scroll', null, h('h2', null, 'Tài khoản'), h('table', null, h('thead', null, h('tr', null, ['Tên đăng nhập', 'Họ tên', 'Quyền', 'Số đợt', 'Trạng thái', ''].map((t) => h('th', null, t)))), h('tbody', null, users.map((u) => h('tr', null, h('td', null, u.username, u.id === me.id ? ' (bạn)' : ''), h('td', null, u.name), h('td', null, sel(roles, u.role, (v) => patch(u, { role: v }), { 'aria-label': `Quyền của ${u.username}` })), h('td', null, u.batches), h('td', null, h(`span.tag.${u.active ? 'ok' : 'err'}`, null, u.active ? 'Đang dùng' : 'Đã khoá')),
+      h('td', null, h('div.row', null, h('button.tiny', { onclick: () => { const p = pass('p', 'new-password'); dialog((close) => h('form.stack', { onsubmit: (e) => { e.preventDefault(); close(); patch(u, { password: p.value }); } }, h('h2', null, `Mật khẩu mới cho ${u.username}`), p, h('p.soft.small', null, 'Người này sẽ bị đăng xuất ở mọi máy.'), h('button.main', null, 'Đặt mật khẩu'))); } }, 'Đặt lại mật khẩu'), h('button.tiny', { onclick: () => patch(u, { active: !u.active }) }, u.active ? 'Khoá' : 'Mở khoá'), h('button.tiny', { onclick: () => edit(u) }, 'Sửa'), u.id !== me.id && h('button.tiny.danger', { onclick: () => remove(u) }, 'Xoá')))))))),
     form('Thêm tài khoản', [['Tên đăng nhập', h('input', { name: 'username', required: true, autocomplete: 'off' })], ['Họ tên', h('input', { name: 'name' })], ['Mật khẩu, ít nhất 8 ký tự', pass('password', 'new-password')], ['Quyền', h('select', { name: 'role' }, options(roles, 'staff'))]], 'Thêm', (f) => api('POST', '/api/users', f)),
     mine,
   ];
