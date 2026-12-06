@@ -77,7 +77,9 @@ Kiểm tra: `Get-Service xep-ho-so` phải ra `Running`. Mở trình duyệt tr�
   ```
   hoso.ten-mien-cua-ban.vn {
     reverse_proxy 127.0.0.1:3000
-    request_body { max_size 60MB }
+    request_body {
+      max_size 60MB
+    }
   }
   ```
   Dòng đầu chỉ ghi tên miền, không có `http://` và không có cổng. Chạy Caddy thành service bằng NSSM, có ghi log ra file:
