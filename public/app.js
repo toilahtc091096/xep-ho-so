@@ -49,6 +49,13 @@ function dialog(build, cls) {
   d.showModal();
   return d;
 }
+// nút (i) của 1 ô: ô gồm giấy gì, có cần đổi tên không
+const slotInfo = (s) => dialog((close) => h('div.stack', null,
+  h('h2', null, s.label, s.slot !== 'basic' && h('span.mono.soft', null, ` ${s.slot}`)),
+  h('div', null, h('h3', null, 'Gồm có'), h('ul', null, s.about.has.map((t) => h('li', null, t)))),
+  h('div', null, h('h3', null, 'Đổi tên'), h('p', null, s.about.rename)),
+  s.about.notes.length > 0 && h('div', null, h('h3', null, 'Lưu ý'), h('ul', null, s.about.notes.map((t) => h('li', null, t)))),
+  h('div', null, h('button.main', { onclick: close }, 'Đã hiểu'))));
 const ask = (title, text, yes, danger) => new Promise((ok) => {
   const d = dialog((close) => h('div.stack', null, h('h2', null, title), [text].flat().map((t) => (typeof t === 'string' ? h('p', null, t) : t)),
     h('div.row', null, h('button.main', { class: danger ? 'danger' : '', onclick: () => { d.dataset.ok = 1; close(); } }, yes), h('button', { onclick: close }, 'Huỷ'))));
@@ -474,7 +481,7 @@ function boardStep() {
       !i.used && h('button.tiny.x.show', { title: 'Xoá ảnh khỏi đợt', 'aria-label': `Xoá ảnh ${i.name} khỏi đợt`, onclick: async () => { if (await ask('Xoá ảnh này khỏi đợt?', shorten(i.name), 'Xoá ảnh', true)) save(() => api('DELETE', `/api/images/${i.id}`)); } }, '✕')))), { out: true });
   const table = () => h('div.card.scroll', null, h('table', null, h('thead', null, h('tr', null, ['', 'Tên gốc', 'Tên mới', 'Loại giấy', 'Trạng thái', ''].map((t) => h('th', null, t)))),
     h('tbody', null, [...V.slots.flatMap((s) => bySlot(s.slot)), ...odd].map((it) => { const i = imgOf(it.imageId); return h('tr', null, h('td', null, pic(i, true)), h('td.mono', { title: i.name }, shorten(i.name)), h('td', null, nameBox(it)), h('td', null, typeName(i), h('div.soft.small', null, it.reason)), h('td', null, cloudTag(it), it.issues.map((x) => h('div.small', null, x.msg))), h('td', null, h('button.tiny', { onclick: () => removeItem(it) }, 'Bỏ'))); }))));
-  const section = (s) => { const list = bySlot(s.slot); return dropOn(h('section.slot', { class: !list.length ? 'need' : list.length === 1 ? 'one' : '' }, h('div.row', null, h('h3', null, s.label), s.slot !== 'basic' && h('span.mono.soft', null, s.slot), h('span.tag', { class: s.limit && list.length > s.limit ? 'warn' : '' }, s.limit ? `${list.length}/${s.limit}` : String(list.length)), h('button.tiny', { onclick: () => picker(s), 'aria-label': `Thêm ảnh vào ${s.label}` }, '+ Thêm')), list.length ? h('div.grid', null, list.map((it) => itemCard(it, same(it)))) : h('p.soft', null, `Còn thiếu. Bấm "Thêm" hoặc kéo ảnh vào đây: ${s.hint}`)), { slot: s.slot }); };
+  const section = (s) => { const list = bySlot(s.slot); return dropOn(h('section.slot', { class: !list.length ? 'need' : list.length === 1 ? 'one' : '' }, h('div.row', null, h('h3', null, s.label), s.about && h('button.tiny.info', { onclick: () => slotInfo(s), title: 'Ô này gồm giấy gì, có cần đổi tên không', 'aria-label': `Giải thích ô ${s.label}` }, 'i'), s.slot !== 'basic' && h('span.mono.soft', null, s.slot), h('span.tag', { class: s.limit && list.length > s.limit ? 'warn' : '' }, s.limit ? `${list.length}/${s.limit}` : String(list.length)), h('button.tiny', { onclick: () => picker(s), 'aria-label': `Thêm ảnh vào ${s.label}` }, '+ Thêm')), list.length ? h('div.grid', null, list.map((it) => itemCard(it, same(it)))) : h('p.soft', null, `Còn thiếu. Bấm "Thêm" hoặc kéo ảnh vào đây: ${s.hint}`)), { slot: s.slot }); };
   return [
     h('div.row', null, h('div.tabs.grow', null, V.dossiers.map((x) => h('button', { class: x.id === d.id ? 'on' : '', onclick: () => { tab = x.id; editing = 0; drawBatch(); } }, `${x.title} · ${x.items.length} file `, warnCount(x) > 0 && h('span.tag.warn', null, `${warnCount(x)} cần xem`)))),
       h('button', { onclick: () => { listMode = !listMode; localStorage.setItem('list', listMode ? '1' : '0'); drawBatch(); } }, listMode ? 'Xem dạng lưới' : 'Xem dạng danh sách')),

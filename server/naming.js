@@ -32,10 +32,31 @@ function slotsFor(visa, region) {
     return typeof n === 'number' ? n : 0;
   };
   const own = RULES.files.filter((f) => f.visas.includes(visa) && f.regions.includes(region))
-    .map((f) => ({ slot: SLOT_OF[f.id] || f.id, label: f.label, required: f.required, limit: limit(f), hint: f.recognize }));
-  return [{ slot: 'basic', label: 'File cơ bản của người xin visa', required: 'yes', limit: 0, hint: 'Giữ tên gốc: hộ chiếu, ảnh thẻ, visa cũ…' }, ...own,
+    .map((f) => ({ slot: SLOT_OF[f.id] || f.id, label: f.label, required: f.required, limit: limit(f), hint: f.recognize, about: aboutOwn(f, limit(f)) }));
+  return [{ slot: 'basic', label: 'File cơ bản của người xin visa', required: 'yes', limit: 0, hint: 'Giữ tên gốc: hộ chiếu, ảnh thẻ, visa cũ…', about: aboutBasic(region) }, ...own,
     // không có trong rules.json; hệ thống khai visa nhận đúng 1 tên info.pdf (n8nGroup trong file_check.js)
-    { slot: 'info', label: 'File info', required: 'optional', limit: 0, hint: 'Word, Excel, ảnh hoặc PDF. Tự chuyển sang PDF và đổi tên thành info.pdf. Mỗi hồ sơ 1 file' }];
+    { slot: 'info', label: 'File info', required: 'optional', limit: 0, hint: 'Word, Excel, ảnh hoặc PDF. Tự chuyển sang PDF và đổi tên thành info.pdf. Mỗi hồ sơ 1 file',
+      about: { has: ['File thông tin khai visa của khách: Word, Excel, ảnh hoặc PDF', 'Mỗi hồ sơ chỉ 1 file'], rename: 'Không cần đổi tên. Hệ thống tự chuyển sang PDF và đặt tên info.pdf.', notes: [] } }];
+}
+
+// Giải thích 1 ô cho nút (i): ô gồm giấy gì, có phải tự đổi tên không
+function aboutBasic(region) {
+  return {
+    has: RULES.basic_files.types.map((t) => `${t.label}${t.required.includes(region) ? ' (bắt buộc)' : ' (nếu có)'}`),
+    rename: 'Không cần đổi tên. Hệ thống giữ tên gốc, chỉ bỏ dấu tiếng Việt và ký tự lạ.',
+    notes: ['Tên gốc có từ dễ bị hiểu nhầm (cha, me, con, thumoi…) thì hệ thống tự đổi thành giay_co_ban.', 'Hộ chiếu, giấy của người khác (người đi cùng, người thân, người mời) không để ở ô này.'],
+  };
+}
+function aboutOwn(f, lim) {
+  const req = RULES.required_values[f.required];
+  const slot = SLOT_OF[f.id] || f.id;
+  const many = /\\d|\[\d/.test(f.pattern); // ô có đánh số, nhận nhiều file
+  const ex = many ? `${stemFor(slot, 1)}, ${stemFor(slot, 2)}…` : stemFor(slot, 1);
+  return {
+    has: [f.label, f.recognize && f.recognize !== f.label ? `Cách nhận ra: ${f.recognize}` : ''].filter(Boolean),
+    rename: `Không cần tự đổi tên. Hệ thống tự đặt ${ex}${many ? ' theo thứ tự ảnh trong ô' : ''}. Chỉ sửa tay khi tên gợi ý sai.`,
+    notes: uniq([req && `Mức cần: ${req}`, lim && `Hệ thống khai visa chỉ tải ${lim} file đầu`, lim > 1 && 'Giấy quan trọng nhất để số nhỏ nhất', f.note].filter(Boolean)),
+  };
 }
 
 const FIXED_FIRST = ['tt_cha', 'tt_me', 'vo_chong', 'duoi18_pay', 'duoi18_ks', 'info']; // tờ đầu không có số
