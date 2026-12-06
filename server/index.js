@@ -132,6 +132,7 @@ function view(batch) {
     dossiers, labels: N.DOC_LABEL, slots: VISAS.includes(s.setup.visa) ? N.slotsFor(s.setup.visa, s.setup.region) : [],
     cost: cost.ofBatch(batch.id),
     ready: { ai: !!cfg.openai.key, r2: r2.missing() },
+    house: batch.house, houses: HOUSES, houseLocked: pushedBatch(batch.id),
   };
 }
 const sendView = (res, batch) => res.json(view(batch));
@@ -218,14 +219,25 @@ async function cutSignatures(batch, x) {
   } catch (e) { console.error('Không cắt được tên trên CCCD:', e.message); }
 }
 const hasDossiers = (batch) => !!db.get('SELECT 1 x FROM dossiers WHERE batch_id = ?', batch.id);
+// ---------- Nhà: mỗi nhà 1 bucket R2 ----------
+const HOUSES = cfg.r2.houses.map(({ id, name }) => ({ id, name }));
+const pushedBatch = (batchId) => !!db.get('SELECT 1 x FROM r2_objects r JOIN dossiers d ON d.id = r.dossier_id WHERE d.batch_id = ?', batchId);
+function bucketFor(batch) {
+  // đợt cũ chưa chọn nhà mà đã đẩy: vẫn dùng bucket chung R2_BUCKET như trước
+  if (!batch.house && HOUSES.length && !pushedBatch(batch.id)) throw fail(400, 'Chưa chọn nhà cho đợt này. Chọn nhà ở đầu trang đợt');
+  const b = r2.bucketOf(batch.house);
+  if (!b) throw fail(400, batch.house ? `Chưa có R2_BUCKET_${batch.house.toUpperCase()} trong .env` : 'Chưa có bucket nào trong .env. Thêm R2_BUCKET_<TÊN NHÀ>');
+  return b;
+}
 
 // ---------- Đợt ----------
 app.get('/api/batches', (req, res) => {
   const all = req.user.role === 'admin';
-  res.json(db.all(`SELECT b.id, b.name, b.created, b.updated, u.name userName, (SELECT COUNT(*) FROM images i WHERE i.batch_id = b.id) images
+  res.json(db.all(`SELECT b.id, b.name, b.house, b.created, b.updated, u.name userName, (SELECT COUNT(*) FROM images i WHERE i.batch_id = b.id) images
     FROM batches b JOIN users u ON u.id = b.user_id WHERE ${all ? '1 = 1' : 'b.user_id = ?'} ORDER BY b.updated DESC LIMIT 500`, ...(all ? [] : [req.user.id]))
     .map((b) => ({
       ...b,
+      house: HOUSES.find((x) => x.id === b.house)?.name || '',
       cost: cost.ofBatch(b.id),
       dossiers: db.all(`SELECT d.title, (SELECT COUNT(*) FROM items i WHERE i.dossier_id = d.id AND i.removed = 0) files,
         (SELECT COUNT(*) FROM r2_objects r WHERE r.dossier_id = d.id) pushed FROM dossiers d WHERE d.batch_id = ?`, b.id),
@@ -234,14 +246,25 @@ app.get('/api/batches', (req, res) => {
 app.post('/api/batches', (req, res) => {
   const now = Date.now();
   const name = String(req.body?.name || '').trim().slice(0, 100) || `Đợt ${new Date(now).toLocaleString('vi-VN')}`;
-  res.json({ id: Number(db.run('INSERT INTO batches (user_id, name, created, updated) VALUES (?, ?, ?, ?)', req.user.id, name, now, now).lastInsertRowid) });
+  // nhà mặc định: nhà của đợt gần nhất người này làm, hoặc nhà duy nhất
+  const last = db.get("SELECT house FROM batches WHERE user_id = ? AND house <> '' ORDER BY created DESC LIMIT 1", req.user.id)?.house;
+  const house = HOUSES.some((x) => x.id === last) ? last : HOUSES.length === 1 ? HOUSES[0].id : '';
+  res.json({ id: Number(db.run('INSERT INTO batches (user_id, name, house, created, updated) VALUES (?, ?, ?, ?, ?)', req.user.id, name, house, now, now).lastInsertRowid) });
 });
 app.get('/api/batches/:id', (req, res) => sendView(res, batchFor(req, req.params.id)));
 app.patch('/api/batches/:id', (req, res) => {
   const b = batchFor(req, req.params.id);
-  const name = String(req.body?.name || '').trim().slice(0, 100);
-  if (!name) throw fail(400, 'Tên đợt không được trống');
-  db.run('UPDATE batches SET name = ? WHERE id = ?', name, b.id);
+  const { name, house } = req.body || {};
+  if (name !== undefined) {
+    const n = String(name).trim().slice(0, 100);
+    if (!n) throw fail(400, 'Tên đợt không được trống');
+    db.run('UPDATE batches SET name = ? WHERE id = ?', n, b.id);
+  }
+  if (house !== undefined && house !== b.house) {
+    if (!HOUSES.some((x) => x.id === house)) throw fail(400, 'Không có nhà này');
+    if (pushedBatch(b.id)) throw fail(409, 'Đợt đã đẩy lên R2 của nhà khác, không đổi nhà được');
+    db.run('UPDATE batches SET house = ? WHERE id = ?', house, b.id);
+  }
   res.json({ ok: true });
 });
 app.delete('/api/batches/:id', async (req, res) => {
@@ -660,9 +683,10 @@ function blockers(items) {
   return out;
 }
 app.get('/api/dossiers/:id/push-plan', async (req, res) => {
-  const { d } = dossierFor(req, req.params.id);
+  const { d, batch } = dossierFor(req, req.params.id);
+  const bucket = bucketFor(batch);
   const items = activeItems(d.id);
-  const remote = new Set(await r2.list(r2.folderKey(d.folder)));
+  const remote = new Set(await r2.list(bucket, r2.folderKey(d.folder)));
   // file đã đẩy nhưng ai đó xoá trên R2: quên đi để đẩy lại
   for (const o of db.all('SELECT key FROM r2_objects WHERE dossier_id = ?', d.id)) {
     if (o.key.startsWith(r2.folderKey(d.folder)) && !remote.has(o.key)) db.run('DELETE FROM r2_objects WHERE key = ?', o.key);
@@ -672,7 +696,7 @@ app.get('/api/dossiers/:id/push-plan', async (req, res) => {
   const short = (k) => k.split('/').pop();
   const todo = items.filter((i) => ours.get(keyOf(d, i)) !== i.sha);
   res.json({
-    path: r2.folderKey(d.folder), blockers: blockers(items), push: todo.map((i) => i.id),
+    path: r2.folderKey(d.folder), bucket, house: HOUSES.find((x) => x.id === batch.house)?.name || '', blockers: blockers(items), push: todo.map((i) => i.id),
     add: todo.filter((i) => !remote.has(keyOf(d, i))).map((i) => `${i.stem}.${i.ext}`),
     overwrite: todo.filter((i) => remote.has(keyOf(d, i))).map((i) => `${i.stem}.${i.ext}`),
     remove: [...ours.keys()].filter((k) => !want.has(k)).map((k) => k.replace(r2.folderKey(d.folder), '')),
@@ -680,25 +704,27 @@ app.get('/api/dossiers/:id/push-plan', async (req, res) => {
   });
 });
 app.post('/api/items/:id/push', async (req, res) => {
-  const { item, d } = itemFor(req, req.params.id);
+  const { item, d, batch } = itemFor(req, req.params.id);
+  const bucket = bucketFor(batch);
   const items = activeItems(d.id);
   const i = items.find((x) => x.id === item.id);
   if (!i) throw fail(409, 'File này đã bị bỏ ra');
   const stop = blockers(items);
   if (stop.length) throw fail(409, stop.join('. '));
   const key = keyOf(d, i);
-  await r2.put(key, fileOf(i), i.ext);
+  await r2.put(bucket, key, fileOf(i), i.ext);
   db.run('INSERT INTO r2_objects (key, dossier_id, sha, pushed) VALUES (?, ?, ?, ?) ON CONFLICT (key) DO UPDATE SET dossier_id = excluded.dossier_id, sha = excluded.sha, pushed = excluded.pushed', key, d.id, i.sha, Date.now());
   res.json({ ok: true, key });
 });
 // Chỉ xoá tên cũ khi mọi file mới đã lên đủ, và chỉ xoá file do công cụ này đẩy
 app.post('/api/dossiers/:id/push-finish', async (req, res) => {
   const { d, batch } = dossierFor(req, req.params.id);
+  const bucket = bucketFor(batch);
   const items = activeItems(d.id);
   const ours = new Map(db.all('SELECT key, sha FROM r2_objects WHERE dossier_id = ?', d.id).map((o) => [o.key, o.sha]));
   const want = new Set(items.map((i) => keyOf(d, i)));
   if (!items.length || items.some((i) => ours.get(keyOf(d, i)) !== i.sha)) throw fail(409, 'Còn file chưa lên R2, chưa xoá tên cũ');
-  for (const k of ours.keys()) if (!want.has(k)) { await r2.del(k); db.run('DELETE FROM r2_objects WHERE key = ?', k); }
+  for (const k of ours.keys()) if (!want.has(k)) { await r2.del(bucket, k); db.run('DELETE FROM r2_objects WHERE key = ?', k); }
   mistakes.commit(batch.id, d.id); // hồ sơ đã chốt: lúc này mới ghi lịch sử sai, so với gợi ý ban đầu
   touch(batch.id);
   sendView(res, batch);
@@ -722,6 +748,7 @@ async function start() {
       console.log(`Đang chạy: http://${cfg.host === '0.0.0.0' ? 'localhost' : cfg.host}:${s.address().port}`);
       if (!cfg.openai.key) console.log('Chưa có OPENAI_API_KEY: vẫn xếp giấy bằng tay được, chưa có AI.');
       if (r2.missing().length) console.log(`Chưa đẩy được R2, thiếu: ${r2.missing().join(', ')}`);
+      console.log(HOUSES.length ? `Nhà: ${cfg.r2.houses.map((x) => `${x.name} (${x.key})`).join(', ')}` : 'Chưa có nhà nào (R2_BUCKET_<TÊN> trong .env). Đang dùng R2_BUCKET chung.');
       ok(s);
     });
   });

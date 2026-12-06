@@ -16,6 +16,11 @@ const parts = env('OPENAI_PRICE').split(',').map((x) => Number(x));
 const prices = env('OPENAI_PRICE') && parts.length === 4 && parts.every((x) => x >= 0) ? parts : null;
 if (env('OPENAI_PRICE') && !prices) console.log('OPENAI_PRICE trong .env sai dạng, cần 4 số cách nhau bằng dấu phẩy. Đang dùng bảng giá có sẵn.');
 
+// Mỗi nhà 1 bucket: R2_BUCKET_PHONG=… -> nhà "phong". Tên hiện ra viết hoa chữ đầu
+const houses = Object.keys(process.env).filter((k) => /^R2_BUCKET_[A-Z0-9_]+$/i.test(k) && env(k))
+  .map((k) => { const id = k.slice(10).toLowerCase(); return { id, name: id.replace(/_/g, ' ').replace(/(^|\s)\S/g, (x) => x.toUpperCase()), bucket: env(k), key: k }; })
+  .sort((a, b) => a.name.localeCompare(b.name));
+
 module.exports = {
   root: ROOT,
   port: Number(env('PORT', '3000')),
@@ -35,7 +40,8 @@ module.exports = {
     account: env('R2_ACCOUNT_ID'),
     accessKeyId: env('R2_ACCESS_KEY_ID'),
     secretAccessKey: env('R2_SECRET_ACCESS_KEY'),
-    bucket: env('R2_BUCKET'),
+    bucket: env('R2_BUCKET'), // bucket chung cũ: dùng cho đợt chưa chọn nhà mà đã đẩy trước đây
+    houses,
     // R2_ENDPOINT: chỉ cần khi bucket ở vùng riêng (EU…) hoặc để chạy thử
     endpoint: env('R2_ENDPOINT') || (env('R2_ACCOUNT_ID') ? `https://${env('R2_ACCOUNT_ID')}.r2.cloudflarestorage.com` : ''),
     prefix,

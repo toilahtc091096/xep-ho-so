@@ -162,7 +162,7 @@ async function homePage() {
     costSummary(costs, list),
     !list.length && h('p.soft', null, 'Chưa có đợt nào. Tạo đợt rồi thả ảnh tải từ Zalo vào.'),
     list.map((b) => h('div.card.batch', null,
-      h('div', null, h('a', { href: `#/dot/${b.id}` }, h('b', null, b.name)), h('div.soft.small', null, `${b.images} ảnh, sửa lúc ${when(b.updated)}`, me.role === 'admin' ? `, ${b.userName}` : '')),
+      h('div', null, h('a', { href: `#/dot/${b.id}` }, h('b', null, b.name)), h('div.soft.small', null, b.house ? `Nhà ${b.house}. ` : '', `${b.images} ảnh, sửa lúc ${when(b.updated)}`, me.role === 'admin' ? `, ${b.userName}` : '')),
       h('div.row', null, b.dossiers.map((d) => h('span.tag', { class: d.pushed ? 'cloud' : '' }, `${d.title}: ${d.files} file${d.pushed ? ', đã lên R2' : ''}`)), !b.dossiers.length && h('span.soft.small', null, 'Chưa tạo hồ sơ')),
       costBox(b),
       me.role === 'admin' && h('button.tiny.danger', { onclick: () => go(async () => {
@@ -203,7 +203,12 @@ function drawBatch() {
     const i = h('input', { value: V.name });
     dialog((close) => h('form.stack', { onsubmit: (e) => { e.preventDefault(); go(async () => { await api('PATCH', `/api/batches/${V.id}`, { name: i.value }); V.name = i.value.trim(); close(); drawBatch(); }); } }, h('h2', null, 'Tên đợt'), i, h('button.main', null, 'Lưu')));
   } }, 'Sửa tên');
-  frame(h('div.row', null, h('div.grow', null, h('h1', null, V.name, ' ', name), me.role === 'admin' && h('span.soft.small', null, `Người làm: ${V.userName}`)), h('div.steps', null, st(1, `Ảnh (${V.images.length})`), st(2, 'Người và quan hệ'), st(3, `Hồ sơ (${V.dossiers.length})`))), batchCost(),
+  const houseName = V.houses.find((x) => x.id === V.house)?.name;
+  const house = V.houses.length > 0 && h('div.row.small', null, h('b', null, 'Nhà'),
+    V.houseLocked ? h('span.tag.cloud', { title: 'Đợt đã đẩy lên R2 của nhà này nên không đổi được' }, houseName || 'Bucket chung')
+      : sel([...(V.house ? [] : [['', 'Chọn nhà…']]), ...V.houses.map((x) => [x.id, x.name])], V.house, (v) => v && go(async () => { await api('PATCH', `/api/batches/${V.id}`, { house: v }); V.house = v; drawBatch(); toast(`Đợt này đẩy lên R2 của nhà ${V.houses.find((x) => x.id === v).name}`); }), { 'aria-label': 'Nhà của đợt này', class: V.house ? '' : 'need' }),
+    !V.house && !V.houseLocked && h('span.tag.warn', null, 'Chọn nhà trước khi đẩy R2'));
+  frame(h('div.row', null, h('div.grow', null, h('h1', null, V.name, ' ', name), me.role === 'admin' && h('span.soft.small', null, `Người làm: ${V.userName}`), house), h('div.steps', null, st(1, `Ảnh (${V.images.length})`), st(2, 'Người và quan hệ'), st(3, `Hồ sơ (${V.dossiers.length})`))), batchCost(),
     ...(step === 1 ? photosStep(running) : step === 2 ? peopleStep(running) : boardStep()));
 }
 
@@ -496,7 +501,7 @@ async function pushDialog(d) {
   if (plan.blockers.length) { toast(`Chưa đẩy được. ${plan.blockers.join('. ')}`, { bad: true }); return; }
   const part = (t, l, c) => l.length > 0 && h('div', null, h('b', { class: c || '' }, `${t} (${l.length})`), h('div.mono', null, l.map(shorten).join(', ')));
   const open = d.warnings.filter((w) => !w.ignored).length;
-  const yes = await ask(`Đẩy hồ sơ ${d.title} lên R2`, [h('div.mono', null, plan.path), open > 0 && h('div.note.warn', null, `Hồ sơ còn ${open} cảnh báo chưa xem.`),
+  const yes = await ask(`Đẩy hồ sơ ${d.title} lên R2`, [plan.house && h('b', null, `Nhà ${plan.house}`), h('div.mono', null, `${plan.bucket}/${plan.path}`), open > 0 && h('div.note.warn', null, `Hồ sơ còn ${open} cảnh báo chưa xem.`),
     part('Thêm', plan.add), part('Ghi đè', plan.overwrite), part('Xoá tên cũ', plan.remove),
     plan.foreign.length > 0 && h('div.note.warn', null, `Thư mục này đang có ${plan.foreign.length} file không do hồ sơ này đẩy: ${plan.foreign.map(shorten).join(', ')}. Công cụ không xoá các file đó, nhưng hệ thống khai visa có thể đọc nhầm.`),
     !plan.push.length && !plan.remove.length && 'R2 đã giống hồ sơ này, không có gì để đẩy.'].filter(Boolean), 'Đẩy lên R2');

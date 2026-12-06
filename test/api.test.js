@@ -48,7 +48,7 @@ test.before(async () => {
   Object.assign(process.env, {
     NO_DOTENV: '1', PORT: '0', HOST: '127.0.0.1', DATA_DIR: tmp, ADMIN_USER: 'sep', ADMIN_PASSWORD: 'matkhau-sep',
     OPENAI_API_KEY: 'test-key', OPENAI_MODEL: 'gpt-6-luna', USD_VND: '25000', OPENAI_BASE_URL: `http://127.0.0.1:${gpt.address().port}`,
-    R2_ENDPOINT: `http://127.0.0.1:${s3.address().port}`, R2_ACCESS_KEY_ID: 'a', R2_SECRET_ACCESS_KEY: 'b', R2_BUCKET: 'bk', R2_PREFIX: 'ho-so',
+    R2_ENDPOINT: `http://127.0.0.1:${s3.address().port}`, R2_ACCESS_KEY_ID: 'a', R2_SECRET_ACCESS_KEY: 'b', R2_BUCKET: '', R2_BUCKET_PHONG: 'bk', R2_BUCKET_HAI: 'bk-hai', R2_PREFIX: 'ho-so',
   });
   server = await require('../server/index.js').start();
   base = `http://127.0.0.1:${server.address().port}`;
@@ -101,6 +101,8 @@ test('đăng nhập, tạo nhân viên', async () => {
 
 test('tải ảnh, bỏ ảnh trùng, chặn file lạ, AI đọc', async () => {
   B = (await an.post('/api/batches', { name: 'Đợt thử' })).id;
+  await an.patch(`/api/batches/${B}`, { house: 'khong_co' }, 400);
+  await an.patch(`/api/batches/${B}`, { house: 'phong' });
   for (const [n, i] of images().entries()) {
     const b = await sharp({ create: { width: 60, height: 40, channels: 3, background: color(n) } }).png().toBuffer();
     const url = `/api/batches/${B}/images?name=${encodeURIComponent(i.orig_name.replace('.jpg', '.png'))}`;
@@ -263,6 +265,21 @@ test('lịch sử sai: chốt khi đẩy R2, ghi chú, phân quyền, xuất CSV
   V = await an.patch(`/api/images/${img.id}`, { doc_type: 'commitment_letter' });
   assert.ok(file(CON, 'duoi18_dc2'));
   assert.equal(pending().some((x) => x.kind === 'doc'), false);
+});
+
+test('nhà: mỗi nhà 1 bucket, chưa chọn nhà thì không đẩy, đã đẩy thì không đổi nhà', async () => {
+  assert.deepEqual(V.houses.map((x) => x.name), ['Hai', 'Phong']);
+  assert.equal(V.house, 'phong');
+  assert.equal(V.houseLocked, true, 'hồ sơ con đã đẩy ở bước trước');
+  await an.patch(`/api/batches/${B}`, { house: 'hai' }, 409);
+  assert.equal((await an.get(`/api/dossiers/${dossier(ME).id}/push-plan`)).bucket, 'bk');
+  // đợt mới lấy nhà của đợt gần nhất; admin chưa có đợt nào thì phải chọn
+  const mine = (await an.post('/api/batches', { name: 'x' })).id;
+  assert.equal((await an.get(`/api/batches/${mine}`)).house, 'phong');
+  const other = (await boss.post('/api/batches', { name: 'y' })).id;
+  assert.equal((await boss.get(`/api/batches/${other}`)).house, '');
+  await boss.patch(`/api/batches/${other}`, { house: 'hai' });
+  for (const id of [mine, other]) await boss.del(`/api/batches/${id}`);
 });
 
 test('R2: đẩy, đổi tên thì xoá tên cũ, file lạ không bị xoá, lỗi giữa chừng không mất file cũ', async () => {

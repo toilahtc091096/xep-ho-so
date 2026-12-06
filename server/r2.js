@@ -4,8 +4,11 @@ const { S3Client, PutObjectCommand, DeleteObjectCommand, ListObjectsV2Command } 
 const cfg = require('./config');
 
 const c = cfg.r2;
-const missing = () => [['R2_ACCOUNT_ID', c.endpoint], ['R2_ACCESS_KEY_ID', c.accessKeyId], ['R2_SECRET_ACCESS_KEY', c.secretAccessKey], ['R2_BUCKET', c.bucket]]
+// thiếu key chung (không tính bucket, vì mỗi nhà 1 bucket)
+const missing = () => [['R2_ACCOUNT_ID', c.endpoint], ['R2_ACCESS_KEY_ID', c.accessKeyId], ['R2_SECRET_ACCESS_KEY', c.secretAccessKey]]
   .filter(([, v]) => !v).map(([k]) => k);
+// nhà '' = bucket chung R2_BUCKET (đợt cũ, hoặc khi chưa cấu hình nhà nào)
+const bucketOf = (house) => (house ? c.houses.find((x) => x.id === house)?.bucket || '' : c.bucket);
 
 let client;
 async function send(cmd) {
@@ -19,7 +22,7 @@ async function send(cmd) {
   try { return await client.send(cmd); } catch (e) {
     const code = e.name || '';
     const msg = /SignatureDoesNotMatch|InvalidAccessKeyId|Unauthorized/.test(code) ? 'Key R2 không đúng'
-      : code === 'NoSuchBucket' ? `Không có bucket "${c.bucket}"`
+      : code === 'NoSuchBucket' ? `Không có bucket "${cmd.input.Bucket}"`
         : /AccessDenied|Forbidden/.test(code) || e.$metadata?.httpStatusCode === 403 ? 'Key R2 không có quyền đọc và ghi bucket này'
           : `R2 báo lỗi: ${code || e.message}`;
     throw Object.assign(new Error(msg), { status: 502 });
@@ -29,15 +32,16 @@ async function send(cmd) {
 const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', pdf: 'application/pdf' };
 module.exports = {
   missing,
+  bucketOf,
   MIME,
   folderKey: (folder) => `${c.prefix}${folder}/`,
-  put: async (key, file, ext) => send(new PutObjectCommand({ Bucket: c.bucket, Key: key, Body: await fs.readFile(file), ContentType: MIME[ext] })),
-  del: (key) => send(new DeleteObjectCommand({ Bucket: c.bucket, Key: key })),
-  async list(prefix) {
+  put: async (bucket, key, file, ext) => send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: await fs.readFile(file), ContentType: MIME[ext] })),
+  del: (bucket, key) => send(new DeleteObjectCommand({ Bucket: bucket, Key: key })),
+  async list(bucket, prefix) {
     const keys = [];
     let token;
     do {
-      const r = await send(new ListObjectsV2Command({ Bucket: c.bucket, Prefix: prefix, ContinuationToken: token }));
+      const r = await send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: token }));
       keys.push(...(r.Contents || []).map((o) => o.Key));
       token = r.IsTruncated ? r.NextContinuationToken : undefined;
     } while (token);
