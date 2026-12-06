@@ -561,7 +561,7 @@ function cropper(img, after) {
       if (kind === 'replace') toast('Đã ghi đè ảnh bằng phần đã cắt', { undo: () => restoreCrop(img.id, after) });
       else toast(kind === 'signature' ? 'Đã cắt chữ ký' : 'Đã cắt thành ảnh mới, nằm ở cột "Ảnh ngoài hồ sơ"');
     });
-    return [h('div.row.croptop', null, h('span.grow', null, 'Kéo chuột trên ảnh để khoanh vùng, hoặc bấm "Khung" rồi kéo cạnh, góc cho vừa'), h('button', { onclick: frame, title: 'Tạo khung 4 cạnh, kéo để dời và đổi cỡ' }, '⬚ Khung'), h('button', { class: letter ? 'main' : '', onclick: () => send('signature') }, 'Đây là chữ ký người mời'), h('button', { class: letter ? '' : 'main', onclick: () => send('other') }, 'Cắt thành ảnh mới'), h('button', { onclick: () => send('replace'), title: 'Thay ảnh này bằng phần trong khung' }, 'Ghi đè ảnh này'),
+    return [h('div.row.croptop', null, h('span.grow', null, 'Kéo chuột trên ảnh để khoanh vùng, hoặc bấm "Khung" rồi kéo cạnh, góc cho vừa'), h('button', { onclick: frame, title: 'Tạo khung 4 cạnh, kéo để dời và đổi cỡ' }, '⬚ Khung'), h('button', { class: letter ? 'main' : '', onclick: () => send('signature') }, 'Đây là chữ ký người mời'), h('button', { onclick: () => send('other') }, 'Cắt thành ảnh mới'), h('button', { onclick: () => send('replace'), title: 'Thay ảnh này bằng phần trong khung' }, 'Ghi đè ảnh này'),
       imgOf(img.id)?.cropped > 0 && h('button', { onclick: () => { close(); restoreCrop(img.id, after); }, title: 'Bỏ lần ghi đè gần nhất' }, '↶ Ảnh trước khi cắt'),
       h('button', { onclick: close }, 'Huỷ')), scroller];
   }, 'wide');
