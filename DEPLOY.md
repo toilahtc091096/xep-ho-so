@@ -80,9 +80,29 @@ Kiểm tra: `Get-Service xep-ho-so` phải ra `Running`. Mở trình duyệt tr�
     request_body { max_size 60MB }
   }
   ```
-  Chạy Caddy thành service bằng NSSM: `C:\nssm\nssm.exe install caddy C:\caddy\caddy.exe run --config C:\caddy\Caddyfile`, rồi `Start-Service caddy`. Trỏ tên miền về IP của VPS, mở cổng 80 và 443 trên Windows Firewall và ở nhà cung cấp VPS.
+  Dòng đầu chỉ ghi tên miền, không có `http://` và không có cổng. Chạy Caddy thành service bằng NSSM, có ghi log ra file:
+  ```powershell
+  C:\nssm\nssm.exe install caddy C:\caddy\caddy.exe run --config C:\caddy\Caddyfile
+  C:\nssm\nssm.exe set caddy AppDirectory C:\caddy
+  C:\nssm\nssm.exe set caddy AppStderr C:\caddy\caddy.log
+  New-NetFirewallRule -DisplayName "Caddy HTTP/HTTPS" -Direction Inbound -Protocol TCP -LocalPort 80,443 -Action Allow
+  Start-Service caddy
+  ```
+  Trỏ tên miền về IP của VPS trước. Mở cổng 80 và 443 cả ở tường lửa của nhà cung cấp VPS, nếu có. Sửa Caddyfile xong thì chạy `Restart-Service caddy`.
 
-Dù chọn cách nào cũng không mở cổng 3000 ra Internet.
+Dù chọn cách nào cũng không mở cổng 3000 ra Internet. Mở công cụ bằng `https://tên-miền`, không kèm `:3000`.
+
+**Trình duyệt báo `ERR_SSL_PROTOCOL_ERROR`:** xem `Get-Content C:\caddy\caddy.log -Tail 50` rồi so với bảng dưới.
+
+| Thấy gì | Nguyên nhân | Sửa |
+| --- | --- | --- |
+| Địa chỉ có `:3000` | Vào thẳng Node, Node không có HTTPS | Bỏ `:3000` |
+| `timeout during connect`, `connection refused` | Cổng 80 hoặc 443 bị chặn | Mở cổng trên Windows Firewall và ở nhà cung cấp VPS |
+| `address already in use`, `Only one usage of each socket address` | IIS hoặc chương trình khác giữ cổng 80/443 | `Get-NetTCPConnection -LocalPort 80,443 -State Listen` để xem. Nếu là IIS: `Stop-Service W3SVC; Set-Service W3SVC -StartupType Disabled` |
+| `NXDOMAIN`, hoặc IP sai | Tên miền chưa trỏ về VPS | So `Resolve-DnsName <tên-miền>` với IP của VPS, sửa ở trang DNS (DuckDNS) |
+| `too many certificates`, `rateLimited` | Xin chứng chỉ lỗi quá nhiều lần | Sửa xong nguyên nhân rồi chờ khoảng 1 giờ |
+
+Caddy lấy chứng chỉ xong thì log có dòng `certificate obtained successfully`.
 
 ## 6. Tài khoản
 
