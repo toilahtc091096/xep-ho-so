@@ -177,6 +177,7 @@ function arrange(batch, prev) {
       used.push(stem);
       db.run('INSERT INTO items (dossier_id, image_id, slot, stem, suggested, reason) VALUES (?, ?, ?, ?, ?, ?)', d.id, it.imageId, it.slot, stem, stem, it.reason);
     }
+    renumber(d.id);
   }
   touch(batch.id);
 }
@@ -396,8 +397,11 @@ app.post('/api/images/:id/crop', async (req, res) => {
   if (img.ext === 'pdf') throw fail(400, 'Chưa cắt được PDF. Chụp màn hình phần cần cắt rồi tải lên');
   const box = Object.fromEntries(['x', 'y', 'w', 'h'].map((k) => [k, Number(req.body?.[k])]));
   if (!Object.values(box).every((v) => v >= 0 && v <= 1) || box.w < 0.005 || box.h < 0.005) throw fail(400, 'Vùng cắt quá nhỏ hoặc không đúng');
+  const angle = Number(req.body.angle || 0);
+  if (!Number.isFinite(angle) || Math.abs(angle) > 360) throw fail(400, 'Góc xoay không đúng');
+  const cut = () => signature.crop(fileOf(img), box, 0, angle);
   if (req.body.kind === 'replace') {
-    const png = await signature.crop(fileOf(img), box);
+    const png = await cut();
     const sha = crypto.createHash('sha256').update(png).digest('hex');
     if (db.get('SELECT 1 x FROM images WHERE batch_id = ? AND sha = ? AND id <> ?', batch.id, sha, img.id)) throw fail(409, 'Đợt đã có ảnh giống hệt phần cắt này');
     await fsp.writeFile(path.join(FILES, String(batch.id), `${sha}.png`), png);
@@ -411,7 +415,7 @@ app.post('/api/images/:id/crop', async (req, res) => {
     return res.json({ ...view(batch), newImage: img.id });
   }
   const sign = req.body.kind === 'signature';
-  const id = await saveCrop(img, await signature.crop(fileOf(img), box), sign ? SIGNATURE : null, `${sign ? 'chu_ky' : 'cat'}_${img.id}_${Date.now()}.png`);
+  const id = await saveCrop(img, await cut(), sign ? SIGNATURE : null, `${sign ? 'chu_ky' : 'cat'}_${img.id}_${Date.now()}.png`);
   if (sign && hasDossiers(batch)) db.tx(() => arrange(batch));
   touch(batch.id);
   res.json({ ...view(batch), newImage: id });
@@ -427,7 +431,8 @@ app.post('/api/images/:id/restore', async (req, res) => {
   if (!fs.existsSync(fileOf(old))) throw fail(410, 'Không còn file ảnh trước khi cắt');
   if (db.get('SELECT 1 x FROM images WHERE batch_id = ? AND sha = ? AND id <> ?', batch.id, last.sha, img.id)) throw fail(409, 'Đợt đã có ảnh khác giống hệt ảnh trước khi cắt');
   db.run('UPDATE images SET ext = ?, sha = ?, size = ?, analysis = ?, orig_sha = ?, pages = 0, history = ? WHERE id = ?', last.ext, last.sha, last.size, last.analysis, last.orig_sha, JSON.stringify(history), img.id);
-  await fsp.rm(fileOf(img), { force: true }); // bản đã cắt
+  // bản đã cắt; xoay đủ vòng có thể ra file trùng 1 bản cũ, bản cũ còn dùng thì giữ
+  if (img.sha !== last.sha && !history.some((o) => o.sha === img.sha)) await fsp.rm(fileOf(img), { force: true });
   await fsp.rm(thumbOf(img), { force: true });
   touch(batch.id);
   sendView(res, batch);
@@ -579,6 +584,7 @@ app.post('/api/dossiers/:id/items', async (req, res) => {
     const id = back ? back.id : Number(db.run("INSERT INTO items (dossier_id, image_id, slot, stem, reason, locked) VALUES (?, ?, ?, ?, 'Bạn tự thêm', 1)", d.id, image.id, N.slotOfStem(name), name).lastInsertRowid);
     if (back) db.run('UPDATE items SET removed = 0 WHERE id = ?', id);
     setStem(batch, setup, d, db.get('SELECT * FROM items WHERE id = ?', id), name, image);
+    renumber(d.id);
     touch(batch.id);
   });
   sendView(res, batch);
@@ -611,6 +617,7 @@ app.patch('/api/items/:id', async (req, res) => {
       if (src && img(src)) db.run('UPDATE items SET image_id = ? WHERE id = ?', src, item.id);
     }
     if (dup) setStem(batch, setup, d, dup, item.stem, img(dup.image_id));
+    if (b.slot) renumber(d.id); // chuyển ô: ô cũ hụt 1 số
     touch(batch.id);
   });
   sendView(res, batch);
@@ -621,6 +628,7 @@ function dropItem(batch, d, item) {
   mistakes.fromItem(batch, setup, d, { ...item, removed: 1 }, image);
   if (item.suggested) db.run('UPDATE items SET removed = 1 WHERE id = ?', item.id);
   else db.run('DELETE FROM items WHERE id = ?', item.id);
+  renumber(d.id);
 }
 app.delete('/api/items/:id', (req, res) => {
   const { item, d, batch } = itemFor(req, req.params.id);
@@ -630,21 +638,21 @@ app.delete('/api/items/:id', (req, res) => {
   });
   sendView(res, batch);
 });
-// Đánh số lại 1, 2, 3… từng ô. Không tính là sửa lỗi
+// Đánh số lại 1, 2, 3… từng ô, giữ thứ tự cũ. Không tính là sửa lỗi. Tự chạy sau mỗi lần thêm / bỏ / chuyển ô
+function renumber(dossierId) {
+  const by = {};
+  for (const i of activeItems(dossierId)) if (i.slot !== 'basic' && N.slotOfStem(i.stem) === i.slot) (by[i.slot] = by[i.slot] || []).push(i);
+  for (const [slot, list] of Object.entries(by)) {
+    list.sort((a, b) => N.numberOf(a.stem) - N.numberOf(b.stem) || a.id - b.id).forEach((i, n) => {
+      const stem = N.stemFor(slot, n + 1, !/_goc$/i.test(i.stem));
+      if (stem === i.stem) return;
+      db.run('UPDATE items SET stem = ?, suggested = ? WHERE id = ?', stem, i.locked ? i.suggested : stem, i.id);
+    });
+  }
+}
 app.post('/api/dossiers/:id/renumber', (req, res) => {
   const { d, batch } = dossierFor(req, req.params.id);
-  db.tx(() => {
-    const by = {};
-    for (const i of activeItems(d.id)) if (i.slot !== 'basic') (by[i.slot] = by[i.slot] || []).push(i);
-    for (const [slot, list] of Object.entries(by)) {
-      list.sort((a, b) => N.numberOf(a.stem) - N.numberOf(b.stem) || a.id - b.id).forEach((i, n) => {
-        if (N.numberOf(i.stem) === n + 1) return;
-        const stem = N.stemFor(slot, n + 1, !/_goc$/i.test(i.stem));
-        db.run('UPDATE items SET stem = ?, suggested = ? WHERE id = ?', stem, i.locked ? i.suggested : stem, i.id);
-      });
-    }
-    touch(batch.id);
-  });
+  db.tx(() => { renumber(d.id); touch(batch.id); });
   sendView(res, batch);
 });
 

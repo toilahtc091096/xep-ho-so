@@ -170,9 +170,10 @@ test('sửa tên: bỏ dấu, trùng tên, đổi chỗ, về gợi ý, ghi lị
   V = await an.post(`/api/dossiers/${dossier(ME).id}/items`, { imageId: V.images.find((i) => i.type === 'birth_cert').id, slot: 'qkhac' });
   assert.ok(file(ME, 'qkhac_1'));
   assert.deepEqual(pending().map((x) => x.kind).sort(), ['extra', 'missing', 'name', 'name']);
+  // bỏ 1 file thì các số sau tự lùi lại, không để lỗ
+  assert.deepEqual(dossier(CON).items.filter((i) => i.slot === 'qkhac').map((i) => i.stem), ['qkhac_1', 'qkhac_2', 'qkhac_3']);
   // xếp lại vẫn giữ phần sửa tay
   V = await an.post(`/api/batches/${B}/setup`, V.setup);
-  assert.equal(file(CON, 'qkhac_2'), undefined);
   assert.equal(file(CON, 'qkhac_1').id, id);
   assert.ok(file(ME, 'qkhac_1'));
   assert.equal(dossier(CON).items.length, 18);
@@ -213,6 +214,15 @@ test('thư mời ký bút xanh: tự cắt chữ ký; tự khoanh vùng cắt l�
   assert.equal(thu().ext, 'jpg');
   assert.equal((await sharp(await an.get(`/api/images/${img}/file`)).metadata()).width, 1795);
   await an.post(`/api/images/${img}/restore`, {}, 400);
+  // xoay 90°: cả ảnh, đổi chiều; góc lẻ thì ảnh nở ra; lấy lại được
+  await an.post(`/api/images/${img}/crop`, { x: 0, y: 0, w: 1, h: 1, kind: 'replace', angle: 'x' }, 400);
+  v = await an.post(`/api/images/${img}/crop`, { x: 0, y: 0, w: 1, h: 1, kind: 'replace', angle: 90 });
+  const rot = await sharp(await an.get(`/api/images/${img}/file`)).metadata();
+  assert.deepEqual([rot.width, rot.height], [2560, 1795]);
+  v = await an.post(`/api/images/${img}/restore`);
+  v = await an.post(`/api/images/${img}/crop`, { x: 0, y: 0, w: 1, h: 1, kind: 'other', angle: 10 });
+  const tilt = await sharp(await an.get(`/api/images/${v.newImage}/file`)).metadata();
+  assert.ok(tilt.width > 2100 && tilt.height > 2800, `${tilt.width}x${tilt.height}`);
   await an.del(`/api/batches/${id}`, 403);
   await boss.del(`/api/batches/${id}`);
 });
@@ -339,13 +349,16 @@ test('quản lý trên R2: xem, xoá từng file, xoá cả hồ sơ', async () 
   await an.get(`/api/dossiers/${d.id}/r2/file?name=..%2F..%2Fx`, 400);
 
   // xoá 1 file thuộc hồ sơ: mất trên R2 và bỏ khỏi hồ sơ
+  const q2 = file(ME, 'qmoi_2');
   V = await an.del(`/api/dossiers/${d.id}/r2/file?name=qmoi_1.png`);
   assert.equal(bucket.has(`${dir}qmoi_1.png`), false);
-  assert.equal(file(ME, 'qmoi_1'), undefined);
+  const qmoi = dossier(ME).items.filter((i) => i.slot === 'qmoi');
+  assert.deepEqual(qmoi.map((i) => i.stem).sort(), qmoi.map((_, n) => `qmoi_${n + 1}`), 'tự đánh số lại, không để lỗ');
+  assert.equal(file(ME, 'qmoi_1').id, q2.id);
   assert.equal(dossier(ME).items.length, 15);
   r = await an.get(`/api/dossiers/${d.id}/r2`);
   assert.equal(r.files.length, 16);
-  assert.ok(dossier(ME).items.every((i) => i.cloud === 'synced'), 'xoá xong thì phần còn lại vẫn đồng bộ');
+  assert.ok(dossier(ME).items.every((i) => i.cloud === (i.slot === 'qmoi' ? 'changed' : 'synced')), 'chỉ file bị đánh số lại là cần đẩy lại');
   // xoá file lạ
   V = await an.del(`/api/dossiers/${d.id}/r2/file?name=la.jpg`);
   assert.equal(bucket.has(`${dir}la.jpg`), false);

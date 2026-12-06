@@ -48,9 +48,10 @@ async function findInk(file) {
   return f.w > 0.02 && f.w < 0.5 && f.h < 0.25 ? f : null;
 }
 
-// box theo tỷ lệ 0-1; pad = phần nới thêm mỗi bên. Trả PNG
-async function crop(file, box, pad = 0) {
-  const { data, info } = await sharp(file).rotate().flatten({ background: '#fff' }).png().toBuffer({ resolveWithObject: true });
+// box theo tỷ lệ 0-1 của ảnh đã xoay; pad = phần nới thêm mỗi bên; angle = độ xoay theo chiều kim đồng hồ, góc lẻ thì ảnh nở ra, phần trống tô trắng. Trả PNG
+async function crop(file, box, pad = 0, angle = 0) {
+  let { data, info } = await sharp(file).rotate().flatten({ background: '#fff' }).png().toBuffer({ resolveWithObject: true });
+  if (angle % 360) ({ data, info } = await sharp(data).rotate(angle, { background: '#fff' }).flatten({ background: '#fff' }).png().toBuffer({ resolveWithObject: true }));
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const extra = pad * box.w * info.width;
   const extraY = pad * box.h * info.height; // nới dọc ít thôi, kẻo dính dòng chữ in phía trên

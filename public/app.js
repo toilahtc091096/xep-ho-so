@@ -628,52 +628,114 @@ function r2Panel(dossierId) {
 
 // ---------- Cắt ảnh ----------
 // Kéo trên ảnh để vẽ khung mới. Nút "Khung" tạo sẵn 1 khung: kéo bên trong để dời, kéo 8 nút ở cạnh / góc để đổi cỡ
+// Xoay: nút 90° và thanh chỉnh góc lẻ. Ảnh xoay góc lẻ thì nở ra thành hình chữ nhật bao ngoài, khung cắt tính theo hình bao đó (máy chủ xoay y hệt)
 const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 function cropper(img, after) {
-  let box = null; let drag = null; // drag = { mode: 'new' | 'move' | 'nw'…, p: điểm bắt đầu, b: khung lúc bắt đầu }
-  const letter = img.type === 'family_invitation';
-  dialog((close) => {
+  let box = null; let drag = null; // drag = { mode: 'new' | 'move' | 'nw'…, p: điểm bắt đầu, b: khung lúc bắt đầu, r: khung ảnh trên màn hình }
+  let quarter = 0; let fine = 0; let frameId = 0; let last = null;
+  const angle = () => quarter * 90 + fine;
+  dialog((close, dlg) => {
     const mark = h('div.mark', null, HANDLES.map((k) => h(`i.hd.${k}`, { 'data-h': k })));
+    const shade = h('div.shade');
     const pic2 = h('img', { src: `/api/images/${img.id}/file${ver(img.id)}`, alt: 'Ảnh cần cắt', draggable: 'false' });
     const c = (v) => Math.max(0, Math.min(1, v));
-    const at = (e) => { const r = pic2.getBoundingClientRect(); return [c((e.clientX - r.left) / r.width), c((e.clientY - r.top) / r.height)]; };
-    const show = () => Object.assign(mark.style, { display: 'block', left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.w * 100}%`, height: `${box.h * 100}%` });
+    const at = (e, r) => [c((e.clientX - r.left) / r.width), c((e.clientY - r.top) / r.height)];
+    const show = () => {
+      if (!box) { mark.style.display = 'none'; shade.style.clipPath = 'none'; return; }
+      const [l, t, r, b] = [box.x, box.y, box.x + box.w, box.y + box.h].map((v) => `${(v * 100).toFixed(3)}%`);
+      Object.assign(mark.style, { display: 'block', left: l, top: t, width: `${box.w * 100}%`, height: `${box.h * 100}%` });
+      shade.style.clipPath = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${l} ${t}, ${r} ${t}, ${r} ${b}, ${l} ${b}, ${l} ${t})`;
+    };
     const frame = () => { box = { x: 0.03, y: 0.03, w: 0.94, h: 0.94 }; show(); }; // phủ gần hết ảnh, kéo cạnh vào cho vừa
     const area = h('div.crop', {
       onpointerdown: (e) => {
+        if (e.button > 0) return;
         e.preventDefault(); area.setPointerCapture(e.pointerId);
+        const r = area.getBoundingClientRect();
         const mode = e.target.dataset?.h || (e.target === mark ? 'move' : 'new');
-        drag = { mode, p: at(e), b: box && { ...box } };
+        drag = { mode, p: at(e, r), b: box && { ...box }, r };
+        area.classList.add('dragging');
       },
       onpointermove: (e) => {
         if (!drag) return;
-        const [x, y] = at(e); const { mode, p, b } = drag;
-        if (mode === 'new') box = { x: Math.min(x, p[0]), y: Math.min(y, p[1]), w: Math.abs(x - p[0]), h: Math.abs(y - p[1]) };
-        else if (mode === 'move') box = { ...b, x: Math.max(0, Math.min(1 - b.w, b.x + x - p[0])), y: Math.max(0, Math.min(1 - b.h, b.y + y - p[1])) };
-        else {
-          let [l, t, r, d] = [b.x, b.y, b.x + b.w, b.y + b.h];
-          if (mode.includes('w')) l = x; if (mode.includes('e')) r = x; if (mode.includes('n')) t = y; if (mode.includes('s')) d = y;
-          box = { x: Math.min(l, r), y: Math.min(t, d), w: Math.abs(r - l), h: Math.abs(d - t) };
-        }
-        show();
+        last = e;
+        // vẽ theo nhịp màn hình, không vẽ mỗi lần chuột nhích
+        frameId ||= requestAnimationFrame(() => {
+          frameId = 0;
+          if (!drag || !last) return;
+          const [x, y] = at(last, drag.r); const { mode, p, b } = drag;
+          if (mode === 'new') box = { x: Math.min(x, p[0]), y: Math.min(y, p[1]), w: Math.abs(x - p[0]), h: Math.abs(y - p[1]) };
+          else if (mode === 'move') box = { ...b, x: Math.max(0, Math.min(1 - b.w, b.x + x - p[0])), y: Math.max(0, Math.min(1 - b.h, b.y + y - p[1])) };
+          else {
+            let [l, t, r, d] = [b.x, b.y, b.x + b.w, b.y + b.h];
+            if (mode.includes('w')) l = x; if (mode.includes('e')) r = x; if (mode.includes('n')) t = y; if (mode.includes('s')) d = y;
+            box = { x: Math.min(l, r), y: Math.min(t, d), w: Math.abs(r - l), h: Math.abs(d - t) };
+          }
+          show();
+        });
       },
-      onpointerup: () => { drag = null; },
-    }, pic2, mark);
+      onpointerup: () => {
+        // bấm nhầm 1 cái ngoài khung thì giữ khung cũ, không thành khung tí hon
+        if (drag?.mode === 'new' && drag.b && (!box || box.w < 0.01 || box.h < 0.01)) { box = drag.b; show(); }
+        drag = null; area.classList.remove('dragging');
+      },
+      onpointercancel: () => { drag = null; area.classList.remove('dragging'); },
+    }, pic2, shade, mark);
     const scroller = h('div.cropscroll', null, area);
+    // đặt cỡ khung bao và xoay ảnh bằng CSS: nhẹ, kéo thanh góc vẫn mượt
+    const layout = () => {
+      const w = pic2.naturalWidth; const hh = pic2.naturalHeight;
+      if (!w || !hh) return;
+      const rad = (angle() * Math.PI) / 180; const cos = Math.abs(Math.cos(rad)); const sin = Math.abs(Math.sin(rad));
+      const W = w * cos + hh * sin; const H = w * sin + hh * cos;
+      const maxW = Math.max(200, scroller.clientWidth - 4); const maxH = Math.max(200, window.innerHeight * 0.92 - 170);
+      const s = Math.min(1, maxW / W, maxH / H);
+      Object.assign(area.style, { width: `${W * s}px`, height: `${H * s}px` });
+      Object.assign(pic2.style, { width: `${w * s}px`, height: `${hh * s}px`, left: `${((W - w) * s) / 2}px`, top: `${((H - hh) * s) / 2}px`, transform: `rotate(${angle()}deg)` });
+    };
+    pic2.onload = layout;
+    const onResize = () => dlg.isConnected ? layout() : window.removeEventListener('resize', onResize);
+    window.addEventListener('resize', onResize);
+    const deg = h('span.mono.small', { style: 'min-width:4.5em;text-align:right' });
+    const slider = h('input', { type: 'range', min: -45, max: 45, step: 0.5, value: 0, 'aria-label': 'Chỉnh góc lẻ', title: 'Chỉnh thẳng ảnh chụp nghiêng',
+      oninput: (e) => { fine = Number(e.target.value); turned(); } });
+    const turned = () => { deg.textContent = `${((angle() % 360) + 360) % 360}°`; slider.value = fine; layout(); };
+    const turn = (n) => { quarter = (quarter + n + 4) % 4; turned(); };
+    const straight = () => { fine = 0; turned(); };
+    turned();
     frame(); // mở ra là có sẵn khung
-    const send = (kind) => go(async () => {
-      if (!box || box.w < 0.005 || box.h < 0.005) throw new Error('Kéo chuột để khoanh vùng cần cắt trước');
-      V = await api('POST', `/api/images/${img.id}/crop`, { ...box, kind });
+    const send = (kind, whole) => go(async () => {
+      const b = whole ? { x: 0, y: 0, w: 1, h: 1 } : box;
+      if (!b || b.w < 0.005 || b.h < 0.005) throw new Error('Kéo chuột để khoanh vùng cần cắt trước');
+      V = await api('POST', `/api/images/${img.id}/crop`, { ...b, kind, angle: angle() });
       if (kind === 'other' && V.ready.ai) V = await api('POST', `/api/batches/${V.id}/analyze`);
       close(); drawBatch(); after();
-      if (kind === 'replace') toast('Đã ghi đè ảnh bằng phần đã cắt', { undo: () => restoreCrop(img.id, after) });
+      if (kind === 'replace') toast(whole ? 'Đã xoay ảnh' : 'Đã ghi đè ảnh bằng phần đã cắt', { undo: () => restoreCrop(img.id, after) });
       else toast(kind === 'signature' ? 'Đã cắt chữ ký' : 'Đã cắt thành ảnh mới, nằm ở cột "Ảnh ngoài hồ sơ"');
     });
-    return [h('div.row.croptop', null, h('span.grow', null, 'Kéo chuột trên ảnh để khoanh vùng, hoặc bấm "Khung" rồi kéo cạnh, góc cho vừa'), h('button', { onclick: frame, title: 'Tạo khung 4 cạnh, kéo để dời và đổi cỡ' }, '⬚ Khung'), h('button', { onclick: () => send('signature') }, 'Đây là chữ ký người mời'), h('button.orange', { onclick: () => send('other') }, 'Cắt thành ảnh mới'), h('button.main', { onclick: () => send('replace'), title: 'Thay ảnh này bằng phần trong khung' }, 'Ghi đè ảnh này'),
-      imgOf(img.id)?.cropped > 0 && h('button', { onclick: () => { close(); restoreCrop(img.id, after); }, title: 'Bỏ lần ghi đè gần nhất' }, '↶ Ảnh trước khi cắt'),
-      h('button.red', { onclick: close }, 'Huỷ')), scroller];
+    dlg.onkeydown = (e) => {
+      if (e.target.tagName === 'INPUT' || !box) return;
+      const k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+      if (!k) return;
+      e.preventDefault();
+      const st = e.shiftKey ? 0.02 : 0.002;
+      box = { ...box, x: Math.max(0, Math.min(1 - box.w, box.x + k[0] * st)), y: Math.max(0, Math.min(1 - box.h, box.y + k[1] * st)) }; show();
+    };
+    return [h('div.stack.croptop', null,
+      h('div.row', null, h('span.grow', null, 'Kéo chuột trên ảnh để khoanh vùng, hoặc bấm "Khung" rồi kéo cạnh, góc cho vừa. Phím mũi tên để nhích khung'), h('button', { onclick: frame, title: 'Tạo khung 4 cạnh, kéo để dời và đổi cỡ' }, '⬚ Khung'), h('button', { onclick: () => send('signature') }, 'Đây là chữ ký người mời'), h('button.orange', { onclick: () => send('other') }, 'Cắt thành ảnh mới'), h('button.main', { onclick: () => send('replace'), title: 'Thay ảnh này bằng phần trong khung' }, 'Ghi đè ảnh này'),
+        imgOf(img.id)?.cropped > 0 && h('button', { onclick: () => { close(); restoreCrop(img.id, after); }, title: 'Bỏ lần ghi đè gần nhất' }, '↶ Ảnh trước khi cắt'),
+        h('button.red', { onclick: close }, 'Huỷ')),
+      h('div.row', null, h('b.small', null, 'Xoay'), h('button', { onclick: () => turn(-1), title: 'Xoay trái 90°' }, '⟲ 90°'), h('button', { onclick: () => turn(1), title: 'Xoay phải 90°' }, '⟳ 90°'),
+        slider, deg, h('button', { onclick: straight, title: 'Bỏ góc lẻ' }, '0°'), h('span.grow'),
+        h('button', { onclick: () => (angle() % 360 ? send('replace', true) : toast('Ảnh chưa xoay')), title: 'Lưu ảnh đã xoay, giữ nguyên cả ảnh, không cắt' }, 'Chỉ xoay, lưu cả ảnh'))), scroller];
   }, 'wide');
 }
+// Xoay nhanh 90° cả ảnh, ghi đè (lấy lại được bằng "Ảnh trước khi cắt")
+const rotateImg = (id, deg, after) => go(async () => {
+  V = await api('POST', `/api/images/${id}/crop`, { x: 0, y: 0, w: 1, h: 1, kind: 'replace', angle: deg });
+  drawBatch(); after?.();
+  toast('Đã xoay ảnh', { undo: () => restoreCrop(id, after) });
+});
 // Bỏ lần ghi đè gần nhất, trả lại ảnh trước khi cắt
 const restoreCrop = (id, after) => go(async () => { V = await api('POST', `/api/images/${id}/restore`); drawBatch(); after?.(); toast('Đã lấy lại ảnh trước khi cắt'); });
 const ASK_SIGN = 'Anh/chị nhờ người mời tự ký tên trên giấy trắng bằng bút mực đậm, chụp thẳng và rõ rồi gửi lại giúp em.\n请邀请人本人用深色笔在白纸上签名，正面拍清楚后发给我们。谢谢！';
@@ -706,7 +768,9 @@ function viewer(id) {
         h('div.row', null, h('button', { onclick: () => move(-1), 'aria-label': 'Ảnh trước' }, '←'), h('span.grow.small.soft', null, `${order.indexOf(id) + 1}/${order.length}`), h('button', { onclick: () => move(1), 'aria-label': 'Ảnh sau' }, '→'), h('button', { onclick: close }, 'Đóng')),
         h('div', null, h('h2', null, typeName(img)), h('p.soft.small', null, a?.summary || ''), h('p.mono.soft', null, img.name)),
         img.ext === 'pdf' && h('a.btn', { href: `/api/images/${id}/file`, target: '_blank', rel: 'noopener' }, 'Mở PDF gốc'),
-        img.ext !== 'pdf' && h('div.row', null, h('button', { onclick: () => cropper(img, () => d.isConnected && draw()) }, 'Cắt ảnh'),
+        img.ext !== 'pdf' && h('div.row', null, h('button', { onclick: () => cropper(img, () => d.isConnected && draw()) }, 'Cắt / xoay ảnh'),
+          h('button', { onclick: () => rotateImg(id, -90, () => d.isConnected && draw()), title: 'Xoay trái 90°', 'aria-label': 'Xoay trái 90°' }, '⟲'),
+          h('button', { onclick: () => rotateImg(id, 90, () => d.isConnected && draw()), title: 'Xoay phải 90°', 'aria-label': 'Xoay phải 90°' }, '⟳'),
           img.cropped > 0 && h('button', { onclick: () => restoreCrop(id, () => d.isConnected && draw()), title: 'Bỏ lần ghi đè gần nhất' }, '↶ Ảnh trước khi cắt')),
         h('label.f', null, 'Loại giấy', sel([...(img.type ? [] : [['', 'Chưa nhận diện']]), ...Object.entries(V.labels)], img.type, (v) => v && change({ doc_type: v }))),
         h('label.f', null, 'Của ai', sel([['', 'Tự nhận / không của riêng ai'], ...V.people.map((p) => [p.id, pName(p.id)])], img.owner, (v) => change({ person_id: v }))),
