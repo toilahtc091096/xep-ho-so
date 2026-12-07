@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
+const crypto = require('node:crypto');
 const sharp = require('sharp');
 const { DOCS, images } = require('./fixtures.js');
 
@@ -17,6 +18,9 @@ const KEYS = Object.keys(DOCS);
 const bucket = new Map();
 let failPut = '';
 let base; let server; let gpt; let s3;
+// mật khẩu / khoá giả sinh ngẫu nhiên mỗi lần chạy, không để chuỗi cứng trong mã
+const rnd = () => crypto.randomBytes(12).toString('hex');
+const BOSS_PW = rnd(); const STAFF_PW = rnd(); const AI_KEY = rnd();
 
 // mỗi giấy là 1 ảnh một màu; GPT giả nhận ra giấy nhờ màu
 const color = (n) => ({ r: 40 + (n % 5) * 45, g: 40 + Math.floor(n / 5) * 45, b: 120 });
@@ -25,7 +29,7 @@ test.before(async () => {
   gpt = await listen(async (req, res) => {
     const b = JSON.parse(await bodyOf(req));
     assert.equal(b.store, false);
-    assert.equal(req.headers.authorization, 'Bearer test-key');
+    assert.equal(req.headers.authorization, `Bearer ${AI_KEY}`);
     const raw = Buffer.from(b.input[0].content[0].image_url.split(',')[1], 'base64');
     const [r, g] = await sharp(raw).raw().toBuffer();
     const n = Math.round((r - 40) / 45) + 5 * Math.round((g - 40) / 45);
@@ -50,8 +54,8 @@ test.before(async () => {
     res.end(`<ListBucketResult><IsTruncated>false</IsTruncated>${[...bucket.keys()].filter((k) => k.startsWith(p)).map((k) => `<Contents><Key>${k}</Key><Size>${bucket.get(k).length}</Size></Contents>`).join('')}</ListBucketResult>`);
   });
   Object.assign(process.env, {
-    NO_DOTENV: '1', PORT: '0', HOST: '127.0.0.1', DATA_DIR: tmp, ADMIN_USER: 'sep', ADMIN_PASSWORD: 'matkhau-sep',
-    OPENAI_API_KEY: 'test-key', OPENAI_MODEL: 'gpt-6-luna', USD_VND: '25000', OPENAI_BASE_URL: `http://127.0.0.1:${gpt.address().port}`,
+    NO_DOTENV: '1', PORT: '0', HOST: '127.0.0.1', DATA_DIR: tmp, ADMIN_USER: 'sep', ADMIN_PASSWORD: BOSS_PW,
+    OPENAI_API_KEY: AI_KEY, OPENAI_MODEL: 'gpt-6-luna', USD_VND: '25000', OPENAI_BASE_URL: `http://127.0.0.1:${gpt.address().port}`,
     R2_ENDPOINT: `http://127.0.0.1:${s3.address().port}`, R2_ACCESS_KEY_ID: 'a', R2_SECRET_ACCESS_KEY: 'b', R2_BUCKET: '', R2_BUCKET_PHONG: 'bk', R2_BUCKET_HAI: 'bk-hai', R2_PREFIX: 'ho-so',
   });
   server = await require('../server/index.js').start();
@@ -93,11 +97,11 @@ async function push(c, id) {
 test('đăng nhập, tạo nhân viên', async () => {
   await an.get('/api/batches', 401);
   await boss.login('sep', 'sai', 401);
-  await boss.login('sep', 'matkhau-sep');
-  for (const u of ['an', 'binh']) await boss.post('/api/users', { username: `${u}.nv`, name: u, password: 'matkhau-123' });
-  await an.login('an.nv', 'matkhau-123'); await binh.login('binh.nv', 'matkhau-123');
+  await boss.login('sep', BOSS_PW);
+  for (const u of ['an', 'binh']) await boss.post('/api/users', { username: `${u}.nv`, name: u, password: STAFF_PW });
+  await an.login('an.nv', STAFF_PW); await binh.login('binh.nv', STAFF_PW);
   await an.get('/api/users', 403);
-  await an.post('/api/users', { username: 'x.hack', password: 'matkhau-123', role: 'admin' }, 403);
+  await an.post('/api/users', { username: 'x.hack', password: STAFF_PW, role: 'admin' }, 403);
   const me = await boss.get('/api/me');
   await boss.patch(`/api/users/${me.id}`, { role: 'staff' }, 400);
   assert.equal((await fetch(`${base}/api/logout`, { method: 'POST' })).status, 403);
@@ -399,7 +403,7 @@ test('khoá tài khoản là mất quyền ngay; xoá đợt thì lịch sử sa
   const u = (await boss.get('/api/users')).find((x) => x.username === 'binh.nv');
   await boss.patch(`/api/users/${u.id}`, { active: false });
   await binh.get('/api/batches', 401);
-  await binh.login('binh.nv', 'matkhau-123', 403);
+  await binh.login('binh.nv', STAFF_PW, 403);
   const n = (await an.get('/api/mistakes')).list.length;
   await an.del(`/api/batches/${B}`, 403);
   const ours = [...bucket.keys()].filter((k) => k.startsWith('ho-so/Ho_so_moi/'));
@@ -413,9 +417,9 @@ test('khoá tài khoản là mất quyền ngay; xoá đợt thì lịch sử sa
 });
 
 test('tài khoản: sửa tên đăng nhập, xoá thì đợt chuyển sang người nhận', async () => {
-  await boss.post('/api/users', { username: 'tam.nv', name: 'Tâm', password: 'matkhau-123' });
+  await boss.post('/api/users', { username: 'tam.nv', name: 'Tâm', password: STAFF_PW });
   const tam = client();
-  await tam.login('tam.nv', 'matkhau-123');
+  await tam.login('tam.nv', STAFF_PW);
   const id = (await tam.post('/api/batches', { name: 'Đợt của Tâm' })).id;
   const u = () => boss.get('/api/users').then((l) => l.find((x) => x.name === 'Tâm'));
   await an.patch(`/api/users/${(await u()).id}`, { name: 'x' }, 403);
