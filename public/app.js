@@ -337,11 +337,7 @@ async function removeItem(it) {
   const d = cur();
   if (await save(() => api('DELETE', `/api/items/${it.id}`))) toast(`Đã bỏ ${shorten(it.stem)} khỏi hồ sơ`, { undo: () => save(() => api('POST', `/api/dossiers/${d.id}/items`, { imageId: it.imageId, stem: it.stem })) });
 }
-// Ô ảo "Ảnh thẻ": đánh dấu ảnh là ảnh thẻ của người xin visa, hồ sơ tự xếp vào File cơ bản
-const PORTRAIT = { slot: 'anh_the', label: 'Ảnh thẻ', hint: 'Ảnh thẻ của người xin visa. Ảnh chọn được đánh dấu là ảnh thẻ và tự vào File cơ bản' };
-const addTo = (imageId, slot) => save(() => (slot === PORTRAIT.slot
-  ? api('PATCH', `/api/images/${imageId}`, { doc_type: 'portrait_photo', person_id: cur().personId })
-  : api('POST', `/api/dossiers/${cur().id}/items`, { imageId, slot })));
+const addTo = (imageId, slot) => save(() => api('POST', `/api/dossiers/${cur().id}/items`, { imageId, slot }));
 // Tải file từ máy rồi cho thẳng vào ô
 async function uploadTo(files, slot) {
   const d = cur().id;
@@ -356,7 +352,7 @@ function picker(s, onClose) {
     const draw = () => {
       const d = cur();
       const top = dlg.scrollTop;
-      const inSlot = (i) => d.items.find((x) => x.imageId === i.id && (s.slot === PORTRAIT.slot ? x.slot === 'basic' && i.type === 'portrait_photo' : x.slot === s.slot));
+      const inSlot = (i) => d.items.find((x) => x.imageId === i.id && x.slot === s.slot);
       const uses = (i) => d.items.filter((x) => x.imageId === i.id);
       const order = ids.map(imgOf).filter(Boolean);
       const file = h('input', { type: 'file', multiple: true, accept: ACCEPT, hidden: true, onchange: async (e) => { const l = [...e.target.files]; close(); await uploadTo(l, s.slot); } });
@@ -451,7 +447,6 @@ function dropOn(el, onto) {
     const it = kind === 'item' && cur().items.find((i) => i.id === Number(id));
     const slot = onto.slot || onto.item?.slot;
     if (onto.out) { if (it) removeItem(it); } else if (kind === 'image') addTo(Number(id), slot);
-    else if (it && slot === PORTRAIT.slot) addTo(it.imageId, slot);
     else if (it && it.slot !== slot) { if (onto.move) rename(it, { slot }); else cloneTo(it, slot); }
   });
   return el;
@@ -506,7 +501,7 @@ function boardStep() {
   const unused = V.images.filter((i) => !d.items.some((x) => x.imageId === i.id));
   const ignore = (w, on) => save(() => api('PATCH', `/api/dossiers/${d.id}`, on ? { ignore: w.id } : { unignore: w.id }));
   const changes = changesOf(d);
-  const chip = (s) => dropOn(h('button.chip', { title: s.hint, onclick: () => picker(s) }, '+ ', s === PORTRAIT ? h('b', null, s.label) : [h('b.mono', null, s.slot), ` ${s.label}`]), { slot: s.slot });
+  const chip = (s) => dropOn(h('button.chip', { title: s.hint, onclick: () => picker(s) }, '+ ', h('b.mono', null, s.slot), ` ${s.label}`), { slot: s.slot });
   const rail = dropOn(h('div.card.rail.stack', null, h('h2', null, `Ảnh ngoài hồ sơ này (${unused.length})`), h('p.soft.small', null, 'Kéo ảnh vào ô bên phải. Kéo file từ ô này sang ô khác để thêm bản sao, kéo trong cùng ô để đổi thứ tự. Kéo file ra đây để bỏ.'),
     unused.map((i) => h('div.shot', { ...drag('image', i.id), class: i.why ? 'warn' : '' }, pic(i), h('b.small', null, typeName(i)), h('span.soft.small', null, i.why || `Đang dùng ở hồ sơ khác${i.owner ? `. Của ${pName(i.owner)}` : ''}`),
       // ảnh đang nằm ở hồ sơ khác thì không xoá được, phải bỏ khỏi hồ sơ đó trước
@@ -523,12 +518,11 @@ function boardStep() {
     } }, 'Sửa'), h('button.tiny', { title: d.path, onclick: () => go(async () => { await navigator.clipboard.writeText(d.path); toast('Đã chép đường dẫn R2'); }) }, 'Chép đường dẫn R2'),
     open.some((w) => /nhảy cóc/.test(w.msg)) && h('button.tiny', { onclick: () => save(() => api('POST', `/api/dossiers/${d.id}/renumber`)) }, 'Đánh số lại')),
     d.warnings.length > 0 && h('div.warns', null, open.map((w) => h('div.note', { class: w.level === 'err' ? 'err' : 'warn' }, h('span.grow', null, w.msg), w.imageId > 0 && h('button.tiny', { onclick: () => viewer(w.imageId) }, 'Xem ảnh'),
-      w.id === 'thieu:anh' && h('button.tiny', { onclick: () => picker(PORTRAIT) }, 'Chọn ảnh thẻ'),
       w.id === 'thieu:kyxin' && h('button.tiny', { onclick: () => go(async () => { await navigator.clipboard.writeText(ASK_SIGN); toast('Đã chép tin nhắn tiếng Việt và tiếng Trung, dán vào Zalo'); }) }, 'Chép tin nhắn xin chữ ký'), h('button.tiny', { onclick: () => ignore(w, true) }, 'Bỏ qua'))),
       off.length > 0 && h('details', null, h('summary.soft.small', null, `Đã bỏ qua ${off.length} cảnh báo`), off.map((w) => h('div.row.off.small', null, w.msg, h('button.link', { onclick: () => ignore(w, false) }, 'Hiện lại'))))),
     h('div.board', null, rail, h('div.stack', null, listMode ? table() : h('div.slots', null, known.map(section),
       odd.length > 0 && h('section.slot', null, h('h3', null, 'Tên không thuộc loại visa này'), h('div.grid', null, odd.map((it) => itemCard(it, same(it)))))),
-    h('div', null, h('p.soft.small', null, 'Ô khác: bấm để chọn ảnh, hoặc kéo ảnh vào'), h('div.chips', null, [PORTRAIT, ...V.slots.filter((s) => !known.includes(s) || listMode)].map(chip))))),
+    h('div', null, h('p.soft.small', null, 'Ô khác: bấm để chọn ảnh, hoặc kéo ảnh vào'), h('div.chips', null, V.slots.filter((s) => !known.includes(s) || listMode).map(chip))))),
     h('div.bar', null, h('span.grow', null, `${d.items.length} file. `, warnCount(d) ? h('b', null, `${warnCount(d)} chỗ cần xem`) : 'Không còn cảnh báo'), h('a.btn', { href: `/api/dossiers/${d.id}/zip` }, 'Tải ZIP'),
       d.pushed > 0 && h('button', { onclick: () => r2Panel(d.id) }, 'Quản lý trên R2'),
       h('button.main', { disabled: Object.values(pushing).includes('run') || (d.pushed > 0 && !changes), onclick: () => pushDialog(d) }, !d.pushed ? 'Đẩy hồ sơ này lên R2' : changes ? `Cập nhật R2 (${changes} thay đổi)` : 'Đã đồng bộ R2')),
