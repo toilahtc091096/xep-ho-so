@@ -204,3 +204,12 @@ test('không có thư mời: tên cắt từ CCCD có ảnh của người mời
   // có thư mời thì không dùng tên cắt từ CCCD
   assert.equal(Object.values(run([...images(), cut]).named('TRAN THI LAN')).includes('ten_cccd'), false);
 });
+
+test('tên thư mục: giữ nguyên thư mục gốc khách gửi, chỉ bỏ dấu', () => {
+  const setup = { visa: 'Q2', days: 179, source: '' };
+  const p = { id: 'p1', name: 'LE THI NHUNG' };
+  assert.equal(N.folderName(setup, p, 'CHU SON-Q2-LE THI NHUNG'), 'CHU SON-Q2-LE THI NHUNG');
+  assert.equal(N.folderName(setup, p, 'Chú Sơn-Q2-Lê Thị Nhung'), 'Chu Son-Q2-Le Thi Nhung');
+  assert.equal(N.folderName(setup, p, ' a/b:c? '), 'a b c');
+  assert.equal(N.folderName(setup, p, ''), 'LE_THI_NHUNG-Q2-179N', 'thả lẻ từng file thì vẫn tự đặt theo tên người');
+});

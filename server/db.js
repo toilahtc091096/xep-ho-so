@@ -67,6 +67,9 @@ if (!db.prepare("SELECT 1 x FROM pragma_table_info('images') WHERE name = 'pages
 // ghi đè ảnh bằng phần đã cắt: các bản trước, để lấy lại được. [{ sha, ext, size, analysis, orig_sha }]
 if (!db.prepare("SELECT 1 x FROM pragma_table_info('images') WHERE name = 'history'").get()) db.exec("ALTER TABLE images ADD COLUMN history TEXT NOT NULL DEFAULT '[]'");
 
+// tên thư mục gốc khách gửi mà ảnh nằm trong (vd "CHU SON-Q2-LE THI NHUNG"). '' = thả lẻ từng file
+if (!db.prepare("SELECT 1 x FROM pragma_table_info('images') WHERE name = 'dir'").get()) db.exec("ALTER TABLE images ADD COLUMN dir TEXT NOT NULL DEFAULT ''");
+
 // nhà = bucket R2 của đợt (R2_BUCKET_<NHÀ>). '' = chưa chọn
 if (!db.prepare("SELECT 1 x FROM pragma_table_info('batches') WHERE name = 'house'").get()) db.exec("ALTER TABLE batches ADD COLUMN house TEXT NOT NULL DEFAULT ''");
 

@@ -137,6 +137,15 @@ function view(batch) {
 }
 const sendView = (res, batch) => res.json(view(batch));
 
+// Thư mục gốc chứa nhiều ảnh nhất của hồ sơ. '' nếu ảnh được thả lẻ
+function dirOf(images, items) {
+  const n = new Map();
+  for (const it of items) {
+    const d = images.find((i) => i.id === it.imageId)?.dir;
+    if (d) n.set(d, (n.get(d) || 0) + 1);
+  }
+  return [...n].sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+}
 // Xếp lại toàn bộ. Những gì người dùng đã sửa tay (locked) hoặc đã bỏ (removed) thì giữ nguyên
 // prev = lựa chọn cũ: nếu tên thư mục vẫn là tên tự sinh và chưa đẩy R2 thì đổi theo lựa chọn mới
 function arrange(batch, prev) {
@@ -151,16 +160,20 @@ function arrange(batch, prev) {
     const p = s.people.find((y) => y.id === x.personId);
     const title = p.name || p.han || 'Chưa rõ tên';
     let d = db.get('SELECT * FROM dossiers WHERE batch_id = ? AND person_id = ?', batch.id, x.personId);
+    const dir = dirOf(s.images, x.items);
     if (!d) {
-      const base = N.folderName(s.setup, p);
+      const base = N.folderName(s.setup, p, dir);
       let folder = base;
       for (let n = 2; db.get('SELECT 1 x FROM dossiers WHERE folder = ?', folder); n++) folder = `${base}-${n}`;
       db.run('INSERT INTO dossiers (batch_id, person_id, title, folder) VALUES (?, ?, ?, ?)', batch.id, x.personId, title, folder);
       d = db.get('SELECT * FROM dossiers WHERE batch_id = ? AND person_id = ?', batch.id, x.personId);
     } else {
       const was = prev?.people.find((y) => y.id === x.personId);
-      const next = N.folderName(s.setup, p);
-      const auto = was && d.folder === N.folderName(prev.setup, was) && !db.get('SELECT 1 x FROM r2_objects WHERE dossier_id = ?', d.id);
+      const next = N.folderName(s.setup, p, dir);
+      // tên cũ là tên tự sinh (theo lựa chọn cũ, hoặc kiểu cũ theo tên người) và chưa đẩy R2 thì đổi theo
+      const made = [was && N.folderName(prev.setup, was, dir), N.folderName(s.setup, p)].filter(Boolean);
+      const auto = made.some((m) => d.folder === m || d.folder.startsWith(`${m}-`) && /^\d+$/.test(d.folder.slice(m.length + 1)))
+        && !db.get('SELECT 1 x FROM r2_objects WHERE dossier_id = ?', d.id);
       const free = !db.get('SELECT 1 x FROM dossiers WHERE folder = ? AND id <> ?', next, d.id);
       db.run('UPDATE dossiers SET title = ?, folder = ? WHERE id = ?', title, auto && free ? next : d.folder, d.id);
     }
@@ -308,7 +321,10 @@ app.post('/api/batches/:id/images', async (req, res) => {
     let type = sniff(head);
     let sha = h.digest('hex');
     let orig = null;
+    const folder = String(req.query.dir || '').trim().slice(0, 200);
     const dup = db.get('SELECT id FROM images WHERE batch_id = ? AND (sha = ? OR orig_sha = ?)', b.id, sha, sha);
+    // ảnh tải trước khi có cột dir: thả lại cả thư mục thì nhận tên thư mục gốc
+    if (dup && folder) db.run("UPDATE images SET dir = ? WHERE id = ? AND dir = ''", folder, dup.id);
     if (dup) return res.json({ id: dup.id, duplicate: true });
     if (!type) {
       const raw = await fsp.readFile(tmp);
@@ -324,8 +340,8 @@ app.post('/api/batches/:id/images', async (req, res) => {
     await fsp.rename(tmp, path.join(dir, `${sha}.${ext}`));
     // file thả vào ô info: không cho AI đọc, khỏi tốn phí và khỏi lẫn người trong đó vào danh sách
     const info = req.query.info === '1';
-    const r = db.run('INSERT INTO images (batch_id, orig_name, ext, size, sha, ts, orig_sha, status, override) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING',
-      b.id, name, ext, size, sha, ts, orig, info ? 'done' : 'new', info ? INFO : '{}');
+    const r = db.run('INSERT INTO images (batch_id, orig_name, ext, size, sha, ts, orig_sha, status, override, dir) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING',
+      b.id, name, ext, size, sha, ts, orig, info ? 'done' : 'new', info ? INFO : '{}', folder);
     touch(b.id);
     res.json({ id: Number(r.lastInsertRowid), duplicate: !r.changes });
   } finally { await fsp.rm(tmp, { force: true }); }
@@ -536,8 +552,8 @@ app.patch('/api/dossiers/:id', (req, res) => {
   const { d, batch } = dossierFor(req, req.params.id);
   const { folder, ignore, unignore } = req.body || {};
   if (folder !== undefined) {
-    const f = slug(folder).slice(0, 120);
-    if (!String(folder).trim()) throw fail(400, 'Tên thư mục không được trống');
+    const f = N.cleanFolder(folder);
+    if (!f) throw fail(400, 'Tên thư mục không được trống');
     if (db.get('SELECT 1 x FROM dossiers WHERE folder = ? AND id <> ?', f, d.id)) throw fail(409, 'Đã có hồ sơ khác dùng tên thư mục này');
     db.run('UPDATE dossiers SET folder = ? WHERE id = ?', f, d.id);
   }

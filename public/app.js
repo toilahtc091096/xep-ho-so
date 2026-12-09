@@ -223,14 +223,16 @@ function drawBatch() {
 }
 
 // ---------- Bước 1: ảnh ----------
+const DIR = new WeakMap(); // File -> tên thư mục gốc
 async function filesFrom(dt) {
   const out = [];
-  const walk = async (en) => {
-    if (en.isFile) out.push(await new Promise((ok, no) => en.file(ok, no)));
-    else { const r = en.createReader(); for (;;) { const l = await new Promise((ok, no) => r.readEntries(ok, no)); if (!l.length) break; for (const x of l) await walk(x); } }
+  // top = tên thư mục ngoài cùng được kéo vào (vd "CHU SON-Q2-LE THI NHUNG"), dùng làm tên thư mục hồ sơ
+  const walk = async (en, top) => {
+    if (en.isFile) { const f = await new Promise((ok, no) => en.file(ok, no)); if (top) DIR.set(f, top); out.push(f); }
+    else { const r = en.createReader(); for (;;) { const l = await new Promise((ok, no) => r.readEntries(ok, no)); if (!l.length) break; for (const x of l) await walk(x, top || en.name); } }
   };
   const entries = [...dt.items].map((i) => i.webkitGetAsEntry?.()).filter(Boolean);
-  for (const e of entries) await walk(e);
+  for (const e of entries) await walk(e, '');
   return out.length ? out : [...dt.files];
 }
 // trả về id các ảnh đã tải (kể cả ảnh trùng, vì ảnh đó đã có sẵn trong đợt)
@@ -242,7 +244,7 @@ async function upload(files, info) {
   const id = V.id; let dup = 0; const bad = []; const ids = [];
   drawBatch();
   await pool(files, 3, async (f) => {
-    try { const r = await api('POST', `/api/batches/${id}/images?name=${encodeURIComponent(f.name)}&mtime=${f.lastModified}${info ? '&info=1' : ''}`, new Blob([f])); if (r.id) ids.push(r.id); if (r.duplicate) dup++; } catch (e) { bad.push(`${f.name}: ${e.message}`); }
+    try { const r = await api('POST', `/api/batches/${id}/images?name=${encodeURIComponent(f.name)}&mtime=${f.lastModified}${DIR.has(f) ? `&dir=${encodeURIComponent(DIR.get(f))}` : ''}${info ? '&info=1' : ''}`, new Blob([f])); if (r.id) ids.push(r.id); if (r.duplicate) dup++; } catch (e) { bad.push(`${f.name}: ${e.message}`); }
     uploading.n++;
     const el = $('#up'); if (el) el.textContent = `Đang tải ${uploading.n}/${uploading.all}…`;
   });
@@ -514,7 +516,7 @@ function boardStep() {
       h('button', { onclick: () => { listMode = !listMode; localStorage.setItem('list', listMode ? '1' : '0'); drawBatch(); } }, listMode ? 'Xem dạng lưới' : 'Xem dạng danh sách')),
     h('div.row', null, h('span.soft', null, 'Thư mục'), h('b.mono', null, d.folder), h('button.tiny', { onclick: () => {
       const i = h('input', { value: d.folder, size: 44 });
-      dialog((close) => h('form.stack', { onsubmit: (e) => { e.preventDefault(); save(async () => { const v = await api('PATCH', `/api/dossiers/${d.id}`, { folder: i.value }); close(); return v; }); } }, h('h2', null, 'Tên thư mục'), i, h('p.soft.small', null, 'Dấu tiếng Việt và dấu cách tự được bỏ.'), h('button.main', null, 'Lưu')));
+      dialog((close) => h('form.stack', { onsubmit: (e) => { e.preventDefault(); save(async () => { const v = await api('PATCH', `/api/dossiers/${d.id}`, { folder: i.value }); close(); return v; }); } }, h('h2', null, 'Tên thư mục'), i, h('p.soft.small', null, 'Dấu tiếng Việt tự được bỏ, còn lại giữ nguyên.'), h('button.main', null, 'Lưu')));
     } }, 'Sửa'), h('button.tiny', { title: d.path, onclick: () => go(async () => { await navigator.clipboard.writeText(d.path); toast('Đã chép đường dẫn R2'); }) }, 'Chép đường dẫn R2'),
     open.some((w) => /nhảy cóc/.test(w.msg)) && h('button.tiny', { onclick: () => save(() => api('POST', `/api/dossiers/${d.id}/renumber`)) }, 'Đánh số lại')),
     d.warnings.length > 0 && h('div.warns', null, open.map((w) => h('div.note', { class: w.level === 'err' ? 'err' : 'warn' }, h('span.grow', null, w.msg), w.imageId > 0 && h('button.tiny', { onclick: () => viewer(w.imageId) }, 'Xem ảnh'),

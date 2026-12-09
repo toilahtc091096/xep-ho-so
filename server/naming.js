@@ -378,9 +378,17 @@ function checkNames(files, setup) {
   return checkFolder(files, { visa: setup.visa, house: setup.region === 'north' ? 'HAI' : 'TAI', relation: setup.inviter });
 }
 
-function folderName(setup, person) {
+// dir = tên thư mục gốc khách gửi: giữ nguyên, chỉ bỏ dấu. Không có thì tự đặt theo tên người
+function folderName(setup, person, dir) {
+  const kept = cleanFolder(dir);
+  if (kept) return kept;
   const name = person.name ? slug(person.name).toUpperCase() : person.id;
   return [setup.source && slug(setup.source), name, setup.visa, setup.days && `${setup.days}N`].filter(Boolean).join('-');
+}
+// Bỏ dấu tiếng Việt, bỏ ký tự Windows / R2 không cho trong tên thư mục. Giữ hoa thường, khoảng trắng, gạch ngang
+function cleanFolder(s) {
+  return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D')
+    .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s.]+|[\s.]+$/g, '').slice(0, 120);
 }
 
 // ---------- Phân tích vì sao sai ----------
@@ -402,4 +410,4 @@ function causeOf(analysis, slotFrom, slotTo) {
   return ok && !ok.includes(analysis.doc_type) ? 'ai_read' : 'rule';
 }
 
-module.exports = { DOC_LABEL, label, slotsFor, nextStem, stemFor, slotOfStem, numberOf, buildAll, contentWarnings, checkNames, folderName, causeOf, nameOf };
+module.exports = { DOC_LABEL, label, slotsFor, nextStem, stemFor, slotOfStem, numberOf, buildAll, contentWarnings, checkNames, folderName, cleanFolder, causeOf, nameOf };
